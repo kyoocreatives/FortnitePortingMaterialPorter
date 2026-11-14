@@ -3,9 +3,10 @@
 import math
 
 from .core import Attrs, CUSTOM_LAZY, TexRef, Val, LazyInputs, custom_code, custom_handler, linked
+from .studs import StudsMixin
 
 
-class CustomMixin:
+class CustomMixin(StudsMixin):
     # ------------------------------------------------------------ custom HLSL
     # Custom nodes carry HLSL; each known snippet is rebuilt here by hand (whitespace-insensitive
     # match), anything else is reported and passes its first input through.
