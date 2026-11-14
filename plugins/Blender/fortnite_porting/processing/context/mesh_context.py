@@ -441,4 +441,4 @@ class MeshImportContext(LightImportMixin):     # MP: spot and rect lights
 
         mesh_path = os.path.join(self.assets_root, path.split(".")[0] + ".uemodel")
 
-        return UEFormatImport(options).import_file(mesh_path)
+        return mp.import_mesh_file(options, mesh_path)     # MP: exact vertex colours
