@@ -16,6 +16,11 @@ def begin(ctx, selected_armature):
     ctx.mp_deferred_effects = [] if ctx.type in [EExportType.OUTFIT, EExportType.FALL_GUYS_OUTFIT] else None
 
 
+def import_mesh_file(options, path):
+    from .meshes import import_exact_colors
+    return import_exact_colors(options, path)
+
+
 def after_meshes(ctx):
     progress.actors_done(ctx)
     # depth under water surfaces, read by their exact materials
