@@ -321,6 +321,11 @@ CUSTOM_HASHES = {
     "7b8cb983": "custom_identity",          # Scalar
     "1e3af51b": "custom_select3",           # Select == 1 ? A : Select == 2 ? B : C
     "85321e46": "custom_select_eq4",        # if Select == 1 A, == 2 B, == 3 C, else D (LEGO face atlas channels)
+    "3772371b": "custom_cp_description",    # CommonPartsIdToDescription: LEGO common part index -> stud size
+    "09e36d19": "custom_quadrant_offset",   # QuadrantToOffset: a corner stud's cut plane
+    "cbf09350": "custom_stud_ray",          # Ray Intersection: an analytic stud, ray traced
+    "d5ca3455": "custom_determinant_sign",  # In * GetPrimitive_DeterminantSign_FromFlags(...)
+    "53cda6e1": "custom_multi_bump_logo",   # MultiBumpLogo: a stud's logo, stepped height map then normal
     "c8faff65": "custom_light_direction",   # return View.DirectionalLightDirection;
     "d30c1e33": "custom_light_color",       # return View.DirectionalLightColor;
     "fae396a2": "custom_world_to_clip",     # mul(float4(In.xyz, 1), WorldToClip)
