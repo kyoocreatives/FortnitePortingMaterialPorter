@@ -64,6 +64,7 @@ public partial class BlenderSettingsViewModel : BaseExportSettings
         var settings = base.ToExportSettings();
         settings.MeshFormat = EMeshFormat.UEFormat;
         settings.MeshQuality = EMeshQuality.All;
+        settings.MapTextureSizeByObject = MapTextureSizeByObject;     // MP
         return settings;
     }
 }

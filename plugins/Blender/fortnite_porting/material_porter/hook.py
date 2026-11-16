@@ -53,6 +53,18 @@ def prefetch_materials(context, paths):
         _session(context)["app"].prefetch("material", paths)
 
 
+def size_textures(context, data):
+    """The export's texture sizes by object (texture_sizes), on this import's client."""
+    from . import texture_sizes
+    texture_sizes.begin(_session(context)["app"], data)
+
+
+def fit_textures(context, mat, path):
+    """A material built before: its images as large as this import wants them."""
+    from . import texture_sizes
+    texture_sizes.fit(_session(context)["app"], mat, path)
+
+
 def texture_cap(context):
     """The texture size cap this import asks the app for (0: full size)."""
     return _session(context)["app"].max_texture
@@ -141,7 +153,10 @@ def _material(job, entry, obj):
     if key in built:
         return built[key]
     mat = _built(*key)
-    if mat is None:
+    if mat is not None:
+        from .texture_sizes import fit
+        fit(app, mat, entry["path"])
+    else:
         shape = build.shape_key(entry)
         src = shapes.get(shape) or build.find_shape(shape)
         if src is not None:
@@ -150,6 +165,8 @@ def _material(job, entry, obj):
                 if made is not None:
                     mat = made[0]
                     shapes[shape] = src
+                    from .texture_sizes import fit
+                    fit(app, mat, entry["path"])      # the source's images it shares
             except Exception as e:
                 notes.append("%s: copy of %s failed (%s), built instead" % (entry["name"], src.name, e))
     if mat is None:
@@ -362,6 +379,8 @@ def build_exact(context, material_data, texture_data=None, override_parameters=N
     path = material_data.get("Path")
     if not path:
         return None
+    from .texture_sizes import norm
+    job["app"].sizing = norm(path) in job["app"].sized
     try:
         entry = dict(job["app"].get("material", path))
     except AppError as e:

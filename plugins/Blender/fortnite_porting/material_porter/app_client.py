@@ -35,6 +35,9 @@ class AppClient:
         self._host, self._port = u.hostname or "localhost", u.port or 80
         self._conn = None
         self.max_texture = 0        # texture size cap in pixels (0: full size)
+        # Size By Object (texture_sizes): sizes below the cap by texture, the materials they're for, whether the
+        # material being built is one, and the cap each texture's image was loaded at
+        self.sizes, self.sized, self.sizing, self.loaded = {}, set(), False, {}
         self.waits = {}             # route: (requests, seconds), for the import's log (progress.py)
         self._pending = {}          # (route, path): a prefetch's future
         self._pool = None
@@ -46,19 +49,20 @@ class AppClient:
             self._pool.shutdown(wait=False, cancel_futures=True)
             self._pool = None
 
-    def _fetch(self, route, path):
+    def _fetch(self, route, path, cap=None):
         """(status, body) of GET /route?path=..., over one kept-alive connection."""
         t0 = time.perf_counter()
         try:
-            return self._request(route, path)
+            return self._request(route, path, cap)
         finally:
             n, s = self.waits.get(route, (0, 0.0))
             self.waits[route] = (n + 1, s + time.perf_counter() - t0)
 
-    def _request(self, route, path):
+    def _request(self, route, path, cap=None):
         query = {"path": path}
-        if route == "texture" and self.max_texture:
-            query["cap"] = self.max_texture
+        cap = self.max_texture if cap is None else cap
+        if route == "texture" and cap:
+            query["cap"] = cap
         target = "/%s?%s" % (route, urllib.parse.urlencode(query))
         for attempt in (0, 1):
             try:
@@ -108,8 +112,8 @@ class AppClient:
         for p in paths:
             self._pending[(route, p)] = self._pool.submit(one, p)
 
-    def get(self, route, path):
-        key = (route, path)
+    def get(self, route, path, cap=None):
+        key = (route, path) if cap is None else (route, path, cap)
         pending = self._pending.pop(key, None)
         if pending is not None and key not in self.memo:
             t0 = time.perf_counter()
@@ -120,7 +124,7 @@ class AppClient:
                 self._store(key, route, path, *answer)
         if key not in self.memo:
             try:
-                status, body = self._fetch(route, path)
+                status, body = self._fetch(route, path, cap)
             except OSError as e:
                 raise AppError("the Material Porter app isn't answering at %s (%s)" % (self.url, e))
             except http.client.HTTPException as e:
@@ -169,10 +173,22 @@ class AppClient:
         """A material or function graph's dump, as a local file."""
         return self.local(self.get("graph", path)["file"])
 
+    def wanted(self, path):
+        """The size cap this import wants a texture at (0: full size)."""
+        from .texture_sizes import norm
+        size = self.sizes.get(norm(path)) if self.sizing else None
+        return min(self.max_texture, size) if size and self.max_texture else self.max_texture
+
     def texture(self, path):
-        """{"File", "Srgb", "Kind", "Width", "Height", "Depth", "Hdr"}, File local."""
-        rec = dict(self.get("texture", path))
+        """{"File", "Srgb", "Kind", "Width", "Height", "Depth", "Hdr", "Cap"}, File local. A texture already loaded larger
+        is asked for at that size (one image per texture)."""
+        from .texture_sizes import larger, norm
+        cap, have = self.wanted(path), self.loaded.get(norm(path))
+        if have is not None and larger(have, cap):
+            cap = have
+        rec = dict(self.get("texture", path, cap))
         rec["File"] = self.local(rec["File"])
+        rec["Cap"] = cap
         return rec
 
     def collection(self, path):

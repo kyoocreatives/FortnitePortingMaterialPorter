@@ -23,6 +23,12 @@ public partial class MeshExport
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
     public List<ExportEffect>? Effects;
 
+    // Size By Object (maps, prefabs): textures exported below Map Texture Size, and the materials that applies to
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public Dictionary<string, int>? MPTextureSizes;
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public List<string>? MPSizedMaterials;
+
     [Newtonsoft.Json.JsonIgnore] public Dictionary<int, int> CarPicks = [];
     [Newtonsoft.Json.JsonIgnore] public Dictionary<string, int> FacePicks = [];
 
@@ -79,6 +85,13 @@ public partial class MeshExport
         item.AddChildren(objects);
         objects = [item];
         return true;
+    }
+
+    private void SizeTextures()
+    {
+        if (Context.MapTextureSizes(Type, Meshes) is not { } sizes) return;
+        MPTextureSizes = sizes.Textures;
+        MPSizedMaterials = sizes.Materials;
     }
 
     // the level's lights, decals and particle systems

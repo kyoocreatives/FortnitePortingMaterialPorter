@@ -55,7 +55,9 @@ def _meshes(data):
 
 def export_begin(ctx, data):
     """What the export holds: its meshes and the materials they end up with."""
+    from . import hook
     from .mesh_hooks import final_materials
+    hook.size_textures(ctx, data)
     kind = EPrimitiveExportType(data.get("PrimitiveType"))
     if kind != EPrimitiveExportType.MESH:
         stage("%s: %s" % (data.get("Name"), kind.name.lower().replace("_", " ")))
@@ -64,7 +66,6 @@ def export_begin(ctx, data):
     overrides = data.get("OverrideMaterials") or []
     paths = {m.get("Path") for mesh in meshes for m in final_materials(mesh, overrides).values()}
     stage("%s: %s, %s" % (data.get("Name"), _plural(len(meshes), "mesh", "meshes"), _plural(len(paths), "material")))
-    from . import hook
     hook.prefetch_materials(ctx, sorted(p for p in paths if p))
 
 

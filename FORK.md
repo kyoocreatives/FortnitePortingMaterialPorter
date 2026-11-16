@@ -14,7 +14,9 @@ Materials
 - **Material Fixer** (same tab, also in the Shader Editor's sidebar): repairs FP materials in place
   and writes a report to the "FP Fixer Report" text (`operator/fixer/`).
 - **Prefer FP Shaders for Characters** and **Rim Light** (Blender settings > Materials).
-- **Max Texture Size** (Export Options > Blender > Texture) and textures kept compressed in GPU memory.
+- **Max Texture Size** (Export Options > Blender > Texture) and textures kept compressed in GPU memory. On maps and
+  prefabs **Size By Object** exports each texture only as large as the objects using it need, from UE's texture
+  streaming data (`MaterialPorter/TextureSizes.cs`, plugin `material_porter/texture_sizes.py`).
 
 Maps
 - **Maps through the fork's map reader**: actors, instances, landscapes, splines, water, decals,
