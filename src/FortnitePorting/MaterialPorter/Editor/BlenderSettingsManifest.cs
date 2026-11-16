@@ -55,6 +55,7 @@ public static class BlenderSettingsManifest
         new("Texture", "ImageFormat", "Image Format", "The file type that textures should be exported as."),
         new("Texture", "MaxTextureSize", "Max Texture Size", "The largest textures are imported at, from their own smaller mips (no resampling)."),
         new("Texture", "MapTextureSize", "Map Texture Size", "The same for maps and prefabs: hundreds of textures fit in far less memory at 1024."),
+        new("Texture", "MapTextureSizeByObject", "Size By Object", "Textures on maps and prefabs are only as large as the objects using them need (as the game streams them), up to Map Texture Size. Off: every texture at Map Texture Size."),
         new("Texture", "TextureImportMethod", "Method", "The way textures should be imported."),
         new("Sound", "ImportSounds", "Import Sounds", "Whether or not to import sounds collected from animation notifies."),
         new("Sound", "SoundFormat", "Sound Format", "The file type that sounds should be exported as."),

@@ -83,9 +83,11 @@ class ExactChoice:
 
     def reused(self, material_slot, existing, material_data):
         """A reused material still needs this mesh's UV maps, outline and hidden elements."""
+        from .hook import fit_textures
         from .placement import ensure_slot_uvs
         self._outcome("reused")
         ensure_slot_uvs(material_slot, existing)
+        fit_textures(self.ctx, existing, material_data.get("Path"))
         if is_toon(material_data):
             self.ctx.add_toon_outline = True
         if hide := existing.get("MPHideElements"):

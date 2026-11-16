@@ -63,6 +63,7 @@ public partial class ExportContext
             MPTrace.Mesh(mesh, mpStarted);     // MP
 
             AddMeshMaterials(exportPart, convertedMesh);
+            NoteUVDensities(exportPart, mesh, convertedMesh);     // MP: map texture sizes
             HideDisabledSections(exportPart, mesh, convertedMesh); // MP
             if (EffectsPick) MeshSockets(exportPart, mesh); // MP
             return exportPart;
@@ -100,6 +101,7 @@ public partial class ExportContext
             MPTrace.Mesh(mesh, mpStarted);     // MP
 
             AddMeshMaterials(exportPart, convertedMesh);
+            NoteUVDensities(exportPart, mesh, convertedMesh);     // MP: map texture sizes
             if (EffectsPick) MeshSockets(exportPart, mesh); // MP
             return exportPart;
         }
@@ -227,6 +229,7 @@ public partial class ExportContext
             MPTrace.Mesh(mesh, mpStarted);     // MP
 
             AddMeshMaterials(exportPart, convertedMesh);
+            NoteUVDensities(exportPart, mesh, convertedMesh);     // MP: map texture sizes
             if (EffectsPick) MeshSockets(exportPart, mesh); // MP
             return exportPart;
         }

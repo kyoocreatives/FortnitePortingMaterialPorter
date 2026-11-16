@@ -1001,6 +1001,10 @@ class MaterialEnv:
             # all colours, read black)
             if img.alpha_mode != 'CHANNEL_PACKED':
                 img.alpha_mode = 'CHANNEL_PACKED'
+            if "Cap" in rec:        # one image per texture in the scene, the largest (texture_sizes)
+                from .texture_sizes import adopt
+                img["mp_path"] = key
+                adopt(self.app, img, key, rec["Cap"])
         if img is None:
             img = bpy.data.images.get("MP missing") or bpy.data.images.new("MP missing", 4, 4)
         self._images[key] = img

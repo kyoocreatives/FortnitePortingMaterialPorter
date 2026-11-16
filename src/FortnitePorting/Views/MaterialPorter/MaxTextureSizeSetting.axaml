@@ -21,5 +21,11 @@
                           SelectedItem="{Binding MapTextureSize, Converter={StaticResource EnumToRecord}}"/>
             </controls:SettingsItem.Footer>
         </controls:SettingsItem>
+        <controls:SettingsItem Title="Size By Object"
+                               Description="Textures on maps and prefabs are only as large as the objects using them need (as the game streams them), up to Map Texture Size. Off: every texture at Map Texture Size.">
+            <controls:SettingsItem.Footer>
+                <ToggleSwitch IsChecked="{Binding MapTextureSizeByObject}"/>
+            </controls:SettingsItem.Footer>
+        </controls:SettingsItem>
     </StackPanel>
 </UserControl>

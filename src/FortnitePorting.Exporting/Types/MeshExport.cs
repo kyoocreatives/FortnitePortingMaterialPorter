@@ -61,6 +61,7 @@ public partial class MeshExport : BaseExport
         var assetStyles = styles.OfType<ExportStructStyle>();
         ExportStyles(asset, assetStyles);
         ApplyWrapPick();     // MP
+        SizeTextures();     // MP
     }
 
     public MeshExport(string name, MeshDefinition mesh, Func<string, Stream> openCustomAssetResource, EExportType exportType, ExportDataMeta metaData) : base(name, exportType, metaData)
