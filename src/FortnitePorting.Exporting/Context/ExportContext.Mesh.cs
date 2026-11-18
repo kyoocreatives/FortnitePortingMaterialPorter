@@ -18,6 +18,7 @@ using CUE4Parse.Utils;
 using FortnitePorting.CUE4Parse.Extensions;
 using FortnitePorting.Exporting.Models;
 using FortnitePorting.Shared.Extensions;
+using Serilog;
 
 namespace FortnitePorting.Exporting.Context;
 
@@ -38,22 +39,31 @@ public partial class ExportContext
     {
         return Mesh<ExportMesh>(mesh);
     }
+
+    public ExportMesh? Mesh(USkeletalMesh? mesh, bool includeDisabledMeshSections)
+    {
+        return Mesh<ExportMesh>(mesh, includeDisabledMeshSections);
+    }
     
-    public T? Mesh<T>(USkeletalMesh? mesh) where T : ExportMesh, new()
+    public T? Mesh<T>(USkeletalMesh? mesh, bool includeDisabledMeshSections = false) where T : ExportMesh, new()
     {
         if (mesh is null) return null;
         T? owned = null; UefnSkeletalMesh(mesh, ref owned); if (owned != null) return owned;     // MP
         var mpStarted = System.Diagnostics.Stopwatch.GetTimestamp();     // MP
 
+        var exportOptions = includeDisabledMeshSections
+            ? Meta.Settings.CreateExportOptions(includeDisabledMeshSections: true)
+            : FileExportOptions;
+
         try
         {
-            if (FileExportOptions.ExportMorphTargets)
+            if (exportOptions.ExportMorphTargets)
                 mesh.PopulateMorphTargetVerticesData();
 
-            using var convertedMesh = SkeletalDto(mesh);     // MP
+            using var convertedMesh = SkeletalDto(mesh, exportOptions);     // MP
             if (convertedMesh.LODs.Count <= 0) return null;
 
-            var files = CreateMeshFormat().BuildSkeletalMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh);
+            var files = CreateMeshFormat().BuildSkeletalMesh(mesh.Name, mesh.GetPathName(), exportOptions, convertedMesh);
             var exportPart = new T
             {
                 Name = mesh.Name,

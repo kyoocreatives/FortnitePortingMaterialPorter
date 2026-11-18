@@ -1,5 +1,6 @@
 using System.Linq;
 using CUE4Parse_Conversion.Dto;
+using CUE4Parse_Conversion.Options;
 using CUE4Parse.UE4.Assets.Exports.SkeletalMesh;
 using FortnitePorting.Exporting.Models;
 
@@ -9,10 +10,10 @@ public partial class ExportContext
 {
     /// <summary>The mesh's export data. A mesh with every section disabled (the master skeletons Tasty's rig needs) keeps
     /// them, hidden by HideDisabledSections, instead of exporting as nothing.</summary>
-    private SkeletalMeshDto SkeletalDto(USkeletalMesh mesh)
+    private SkeletalMeshDto SkeletalDto(USkeletalMesh mesh, ExportOptions options)
     {
-        var dto = new SkeletalMeshDto(mesh, FileExportOptions);
-        if (dto.LODs.Count > 0) return dto;
+        var dto = new SkeletalMeshDto(mesh, options);
+        if (dto.LODs.Count > 0 || options.IncludeDisabledMeshSections) return dto;
         dto.Dispose();
         return new SkeletalMeshDto(mesh, Meta.Settings.CreateExportOptions(includeDisabledMeshSections: true));
     }
