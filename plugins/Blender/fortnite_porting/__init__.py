@@ -23,7 +23,7 @@ bl_info = {
     "description": "Import Server for Fortnite Porting",
     "author": "Half",
     "blender": (4, 2, 0),
-    "version": (4, 3, 6),
+    "version": (4, 3, 7),
     "category": "Import-Export",
 }
 
