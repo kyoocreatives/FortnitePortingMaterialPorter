@@ -119,9 +119,12 @@ public enum EExportType
     [Description("Sprites"), Export(EPrimitiveExportType.Mesh)]
     Sprite = ExportCategory.Gameplay + 7,
 
-    // MP: Rocket Racing cars, sent to Blender as a Vehicle
+    [Description("Builds"), Export(EPrimitiveExportType.Mesh)]
+    Build = ExportCategory.Gameplay + 8,
+
+    // MP: Rocket Racing cars, sent to Blender as a Vehicle (+11: upstream took +8 for Builds)
     [Description("Cars"), Export(EPrimitiveExportType.Mesh)]
-    Car = ExportCategory.Gameplay + 8,
+    Car = ExportCategory.Gameplay + 11,
 
     // MP: a Niagara system, as its emitters' meshes and sprite materials
     [Description("Effects"), Export(EPrimitiveExportType.Mesh)]

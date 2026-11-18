@@ -132,6 +132,10 @@ class TastyImportContext:
     
         # fill missing ik parts from master skel
         master_skeletal_mesh = self.import_model(master_skeleton_mesh)
+        if master_skeletal_mesh is None:
+            Server.instance.send_message("Failed to import the master skeletal mesh, cannot create the tasty rig.")
+            return
+
         master_skeletal_mesh.select_set(False)
     
         for child in master_skeletal_mesh.children:

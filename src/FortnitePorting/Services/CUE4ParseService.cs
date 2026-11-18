@@ -323,7 +323,7 @@ public partial class CUE4ParseService : ObservableObject, IService, IResettable
                 var manifestInfo = await Api.EpicGames.GetManifestInfoAsync();
                 if (manifestInfo is null) break;
 
-                var options = OnDemandManifestOptions();
+                var options = OnDemandManifestOptions();     // MP
                 
                 var (manifest, element) = await manifestInfo.DownloadAndParseAsync(options);
                 LiveManifest = manifest;

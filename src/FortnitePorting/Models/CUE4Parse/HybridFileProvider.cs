@@ -58,15 +58,21 @@ public partial class HybridFileProvider : AbstractVfsFileProvider     // MP: par
         }
     }
 
+    private static FileStream OpenShared(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
     public async Task RegisterFiles(DirectoryInfo directory, HashSet<string>? skip = null) // MP: skip
     {
         foreach (var file in directory.EnumerateFiles("*.*", EnumerationOptions))
         {
             if (skip is not null && file.DirectoryName is { } folder && skip.Contains(folder)) continue; // MP: an island's older version
+            UEParse.UpdateStatus($"Registering {file.Name}");
+
+
             var extension = file.Extension.SubstringAfter('.').ToLower();
             if (extension is "pak" or "utoc")
             {
-                RegisterVfs(file.FullName, [ file.OpenRead() ], it => new FStreamArchive(it, File.OpenRead(it), Versions));
+                RegisterVfs(file.FullName, [ OpenShared(file.FullName) ], it => new FStreamArchive(it, OpenShared(it), Versions));
             }
 
             if (extension is "uondemandtoc" && LoadOnDemandTocs)
@@ -74,7 +80,7 @@ public partial class HybridFileProvider : AbstractVfsFileProvider     // MP: par
                 // MP: a TOC that won't read (an older build's) loses its streaming, not the whole load
                 try
                 {
-                    var archive = new FByteArchive(file.FullName, File.ReadAllBytes(file.FullName), Versions);
+                    var archive = new FByteArchive(file.FullName, await File.ReadAllBytesAsync(file.FullName), Versions);
                     var ioChunkToc = new IoChunkToc(archive);
                     await RegisterVfsAsync(ioChunkToc);
                 }
@@ -95,7 +101,7 @@ public partial class HybridFileProvider : AbstractVfsFileProvider     // MP: par
         {
             if (!file.FileName.Contains("FortniteGame/Content/Paks")) continue;
             
-            UEParse.UpdateStatus($"Registering On-Demand Archive {file.FileName.SubstringAfterLast("/")}");
+            UEParse.UpdateStatus($"Registering {file.FileName.SubstringAfterLast("/")}");
             
             // MP: after the last dot (editor data containers are <name>.o.utoc)
             var extension = file.FileName.SubstringAfterLast('.').ToLower();
@@ -118,6 +124,7 @@ public partial class HybridFileProvider : AbstractVfsFileProvider     // MP: par
                 
                 var archive = new FByteArchive(targetPath, await File.ReadAllBytesAsync(targetPath), Versions);
                 var ioChunkToc = new IoChunkToc(archive);
+                
                 await RegisterVfsAsync(ioChunkToc);
             }
 

@@ -71,8 +71,16 @@ public partial class CUE4ParseService
         ManifestCacheDirectory = CacheFolder.FullName,
         Decompressor = Compression.Decompressor,
         // cached as downloaded, every 64 KB read would inflate its whole 1 MB chunk again
-        CacheChunksAsIs = false
+        CacheChunksAsIs = false,
+        Client = TimedClient()
     };
+
+    private static System.Net.Http.HttpClient TimedClient()
+    {
+        var client = ManifestParseOptions.CreateDefaultClient();
+        client.Timeout = TimeSpan.FromSeconds(AppSettings.Developer.RequestTimeoutSeconds);
+        return client;
+    }
 
     private async Task LoadDownloadedBuildAsync()
     {
