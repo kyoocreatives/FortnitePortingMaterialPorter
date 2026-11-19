@@ -11,6 +11,23 @@ namespace FortnitePorting.Services;
 public partial class FilesService
 {
     private readonly object _flatViewGate = new();
+    private Task? _building;
+
+    /// <summary>Builds the tree once, on first need (the Files page, the editor's Files tab); again after a reload's
+    /// Reset (IsLoading back on).</summary>
+    public Task EnsureLoadedAsync()
+    {
+        lock (_flatViewGate)
+        {
+            if (_building is null || _building.IsCompleted && IsLoading)
+                _building = Task.Run(async () =>
+                {
+                    await Initialize();
+                    await TaskService.RunDispatcherAsync(App.TryFlushPendingUrlScheme);     // a file/ link waits for the tree
+                });
+            return _building;
+        }
+    }
 
     /// <summary>The game's files the Files page lists: (path, container).</summary>
     public IEnumerable<(string Path, string VfsName)> ListedFiles() =>

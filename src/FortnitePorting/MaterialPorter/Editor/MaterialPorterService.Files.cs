@@ -43,11 +43,19 @@ public partial class MaterialPorterService
         _ => null,
     };
 
+    // the tree is built on first need: the editor's Files tab is one
+    private static bool FilesStillLoading()
+    {
+        if (!AppServices.Files.IsLoading) return false;
+        _ = AppServices.Files.EnsureLoadedAsync();
+        return true;
+    }
+
     private static object FilesSearch(NameValueCollection query)
     {
         var words = (query["q"] ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0) throw new ArgumentException("q missing");
-        if (AppServices.Files.IsLoading) return new { loading = true };
+        if (FilesStillLoading()) return new { loading = true };
         var kind = query["type"];
         var limit = int.TryParse(query["limit"], out var most) && most > 0 ? most : 600;
         var matches = AppServices.Files.ListedFiles()
@@ -60,7 +68,7 @@ public partial class MaterialPorterService
 
     private static object FilesFolder(string path)
     {
-        if (AppServices.Files.IsLoading) return new { loading = true };
+        if (FilesStillLoading()) return new { loading = true };
         var node = AppServices.Files.RootFileNode;
         foreach (var part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
             if (!node.TryGetChild(part, out node)) throw new ArgumentException("no folder " + path);

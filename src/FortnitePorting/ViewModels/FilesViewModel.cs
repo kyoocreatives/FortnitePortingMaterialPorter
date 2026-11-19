@@ -102,6 +102,7 @@ public partial class FilesViewModel(
             DataExportLocation = defaultLocation;
 
         if (_ueParse.Provider is null) return;
+        await FortnitePorting.Application.AppServices.Files.EnsureLoadedAsync();     // MP: built on first open
         Context.Initialize();
     }
 

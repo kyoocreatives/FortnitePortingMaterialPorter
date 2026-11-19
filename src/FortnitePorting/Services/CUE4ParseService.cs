@@ -194,8 +194,7 @@ public partial class CUE4ParseService : ObservableObject, IService, IResettable
         if (AppSettings.Application.UseDefaultExportLoadType)
             await AssetLoading.Load(AppSettings.Application.DefaultExportLoadType);
 
-        await Files.Initialize();
-        await FilesVM.Initialize();
+        await MaterialPorterFilesAfterLoadAsync();     // MP: the Files tree is built on first need, not at every start
 
         App.TryFlushPendingUrlScheme();
     }
@@ -391,6 +390,7 @@ public partial class CUE4ParseService : ObservableObject, IService, IResettable
     [LoadingStage("Submitting Keys", stage: 6, weight: 20)]
     private async Task LoadKeys()
     {
+        ListProjectFilesAhead();     // MP: the UEFN projects' folders are read while the keys mount the game
         switch (AppSettings.Installation.CurrentProfile.FortniteVersion)
         {
             case EFortniteVersion.LatestInstalled:
