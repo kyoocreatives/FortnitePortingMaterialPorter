@@ -672,7 +672,10 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
         if t == "Normalize":
             return self.vmath('NORMALIZE', self.zero_z(P("VectorInput")), out_w=3)
         if t == "DotProduct":
-            return self.vmath('DOT_PRODUCT', self.zero_z(P("A")), self.zero_z(P("B")))
+            a, b = P("A"), P("B")
+            if a.w == 1 and b.w == 1:      # scalars: a vector dot would broadcast them to xyz and triple the product
+                return self.binop('MULTIPLY', a, b)
+            return self.vmath('DOT_PRODUCT', self.zero_z(a), self.zero_z(b))
         if t == "CrossProduct":
             return self.vmath('CROSS_PRODUCT', P("A"), P("B"), out_w=3)
         if t == "Distance":
