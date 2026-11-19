@@ -159,6 +159,8 @@ def after_world(objects):
         return
     try:
         from .water import bake_water
-        bake_water(objects)
+        note = bake_water(objects)
+        if note:
+            print("[Material Porter] " + note)
     except Exception as e:
         print("[Material Porter] water depth not measured (%s: %s)" % (type(e).__name__, e))
