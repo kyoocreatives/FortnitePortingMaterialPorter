@@ -36,9 +36,11 @@ def display_popup(text="Message", title="Information", icon='INFO'):
 
 
 def server_data_handler():
+    from .material_porter import stepped     # MP
+    if stepped.busy(): return 0.05     # MP: the next export waits for a map importing across ticks
     if data := server.get_data():
         try:
-            Importer.Import(data)
+            Importer.Import(data, stepped=True)     # MP
         except Exception as e:
             error_message = str(e)
 
@@ -83,11 +85,15 @@ def register():
     # MP: terrain provider API for add-ons that generate terrain (bpy.app.driver_namespace["fp_terrain_api"])
     from .material_porter import terrain_provider
     terrain_provider.register()
+    from .material_porter import stepped     # MP: maps import across timer ticks
+    stepped.register()     # MP
 
 
 def unregister():
     from .material_porter import terrain_provider
     terrain_provider.unregister()
+    from .material_porter import stepped     # MP
+    stepped.unregister()     # MP
     server.shutdown()
 
     bpy.app.handlers.load_post.remove(scene_load_handler)

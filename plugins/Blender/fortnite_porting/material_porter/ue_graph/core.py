@@ -546,16 +546,26 @@ def reuse_key(v):
 
 
 _GRAPHS = {}
+_VERSIONS = [None]  # during an import: {path: its file version} (a stat per load was 14 s of a map cell)
+
+
+def remember_versions(on):
+    _VERSIONS[0] = {} if on else None
 
 
 def load_graph(path):
     """A graph dump, parsed once per file version: a map's materials share masters and
     functions, and parsing them was a tenth of the build. Graphs are not modified once made."""
-    try:
-        st = os.stat(path)
+    seen = _VERSIONS[0]
+    key = seen.get(path) if seen is not None else None
+    if key is None:
+        try:
+            st = os.stat(path)
+        except OSError:
+            return Graph(path)
         key = (path, st.st_mtime_ns, st.st_size)
-    except OSError:
-        return Graph(path)
+        if seen is not None:
+            seen[path] = key
     g = _GRAPHS.get(key)
     if g is None:
         if len(_GRAPHS) > 600:

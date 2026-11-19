@@ -31,6 +31,7 @@ class AppClient:
     def __init__(self, url):
         self.url = url.rstrip("/")
         self.memo = {}
+        self._found = set()     # paths seen on disk this job (a stat costs 0.25 ms; maps ask 40k times)
         u = urllib.parse.urlsplit(self.url)
         self._host, self._port = u.hostname or "localhost", u.port or 80
         self._conn = None
@@ -147,7 +148,10 @@ class AppClient:
 
     def local(self, path):
         """Path Blender can open for a file the app exported: the app's path, else a copy fetched over the bridge."""
-        if not path or os.path.exists(path):
+        if not path or path in self._found:
+            return path
+        if os.path.exists(path):
+            self._found.add(path)
             return path
         key = ("file", path)
         if key not in self.memo:

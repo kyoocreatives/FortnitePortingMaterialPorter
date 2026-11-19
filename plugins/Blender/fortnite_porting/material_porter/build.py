@@ -860,6 +860,7 @@ def prune_groups(names):
     Each group was built whole, so a later material's call shares it unless that call reads a dropped output
     (share_groups then keeps that call's own copy)."""
     from .bundles import in_scope, scope
+    from .stepped import keep_alive
     made = [g for g in (bpy.data.node_groups.get(n) for n in names) if g is not None]
     groups = [g for g in made if KEY_FP in g]
     roots = [g for g in made if KEY_FP not in g and bpy.data.materials.get(g.name) is not None]
@@ -872,6 +873,7 @@ def prune_groups(names):
         used = _live_outputs(owners)
         changed = False
         for g in groups:
+            keep_alive()
             if g.users == 0:
                 continue
             drop = [it for it in _outputs(g) if it.identifier not in used.get(g, set())]

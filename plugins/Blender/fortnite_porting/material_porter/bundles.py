@@ -12,6 +12,7 @@ import bpy
 
 from .ue_graph import ATTRIBUTE_DEFAULT, ATTRIBUTE_WIDTH, BREAK_ORDER, CARRIED, pretty
 from .ue_graph.core import MADE
+from .stepped import keep_alive
 from .ue_graph.edits import holds
 
 KEY_FROM = "mp_bundled_from"    # a bundled group's fingerprint (build.KEY_FP) from before bundling
@@ -656,6 +657,7 @@ def bundle_attributes(groups, key_fp=None, known=None):
     replaced = []       # (group, its copy): removed and renamed once the pass is done
     try:
         for g in groups:
+            keep_alive()
             try:
                 old = g.get(key_fp) if key_fp else None
                 was_known = old is not None and known is not None and known.get(old) == g

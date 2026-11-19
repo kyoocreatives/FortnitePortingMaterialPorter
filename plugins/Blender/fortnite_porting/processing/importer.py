@@ -11,7 +11,7 @@ class Importer:
     _version_checked = False
 
     @staticmethod
-    def Import(data: str):
+    def Import(data: str, stepped=False):     # MP: stepped: a map imports across timer ticks
         json_data = json.loads(data)
 
         meta = json_data.get("MetaData")
@@ -24,11 +24,8 @@ class Importer:
         profile = resolve_export_profile(bpy.app.version)
         context_type = LegacyImportContext if profile.uses_legacy_materials else ImportContext
 
-        from ..material_porter.import_run import import_run     # MP
-        with import_run(exports):     # MP: status log, pruning, cleanup
-            for export in exports:
-                context = context_type(meta)
-                context.run(export)
+        from ..material_porter import import_run     # MP: status log, pruning, cleanup; a map's actors one step each
+        import_run.run(exports, meta, context_type, stepped)     # MP
 
     @staticmethod
     def _check_version(meta: dict):
