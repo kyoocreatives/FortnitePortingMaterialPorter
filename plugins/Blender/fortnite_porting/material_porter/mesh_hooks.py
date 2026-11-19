@@ -23,10 +23,6 @@ def import_mesh_file(options, path):
 
 def after_meshes(ctx):
     progress.actors_done(ctx)
-    # depth under water surfaces, read by their exact materials
-    if ctx.type in [EExportType.WORLD, EExportType.PREFAB]:
-        from .placement import after_world
-        after_world(ctx.collection.all_objects)
 
 
 def after_lights(ctx, data):

@@ -93,15 +93,23 @@ def steps(exports, meta, context_type):
     from ..processing.context import ImportContext
     from ..processing.enums import EExportType, EPrimitiveExportType
     with import_run(exports):
+        before = set(bpy.data.objects)
+        world = False
         for export in exports:
             context = context_type(meta)
             if EExportType(export.get("Type")) in (EExportType.WORLD, EExportType.PREFAB) \
                     and EPrimitiveExportType(export.get("PrimitiveType")) == EPrimitiveExportType.MESH \
                     and isinstance(context, ImportContext):
+                world = True
                 yield from _map_steps(context, export)
             else:
                 context.run(export)
                 yield
+        if world:
+            # depth under water surfaces, read by their exact materials: once all of a map's exports are in
+            from .placement import after_world
+            after_world([o for o in bpy.data.objects if o not in before])
+            yield
 
 
 def _map_steps(ctx, data):

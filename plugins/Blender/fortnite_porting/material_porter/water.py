@@ -114,22 +114,40 @@ def _crosses(o, d, lo, hi, reach):
     return (far >= np.maximum(near, 0.0)) & (near <= reach)
 
 
-def bake_water(objects):
-    """Bake the depth under each water surface among `objects` (the others are the ground). Returns a note.
+def _stored(me, n):
+    """The depth a surface already has, as distances behind and in front of it (inf where none)."""
+    import numpy as np
+    v = np.empty(n * 2, dtype=np.float32)
+    me.attributes[WATER_ATTRIBUTE].data.foreach_get("vector", v)
+    d = v[0::2].astype(np.float64)
+    return np.where((d >= 0.0) & (d < NO_GROUND), d, np.inf), np.where(d < 0.0, -d, np.inf)
 
+
+def bake_water(new):
+    """Bake the depth under each water surface of an import (`new`: its objects). Returns a note.
+
+    The ground is every mesh in the scene, so water meets ground from other imports (a map's cells come as
+    separate exports or imports); water already in the scene is measured again against the new ground.
     Depth is measured along the surface normal: straight down for level water, into the rock behind a waterfall."""
     t0 = time.perf_counter()
     # skip zero-scale objects (nothing to hit, no inverse)
-    objects = [o for o in objects if o.type == 'MESH' and abs(o.matrix_world.determinant()) > 1e-12]
-    water = [o for o in objects if is_water(o)]
-    if not water:
-        return None
+    usable = lambda o: o.type == 'MESH' and abs(o.matrix_world.determinant()) > 1e-12
+    new_names = {o.name for o in new if usable(o)}
+    meshes = [o for o in bpy.context.scene.objects if usable(o)]
+    water = {o.name for o in meshes if is_water(o)}
+    fresh = [o for o in meshes if o.name in water and o.name in new_names]
+    earlier = [o for o in meshes if o.name in water and o.name not in new_names
+               and o.data.attributes.get(WATER_ATTRIBUTE) is not None]
     dg = bpy.context.evaluated_depsgraph_get()
-    ground = [_Ground(o, dg) for o in objects if o not in water and not o.hide_render]
+    ground = [_Ground(o, dg) for o in meshes if o.name not in water and not o.hide_render]
+    added = [g for g in ground if g.obj.name in new_names]
+    if not fresh and not added:
+        return None
     import numpy as np
-    verts = 0
-    for obj in water:
-        me, size = _refine(obj)
+    surfaces = verts = 0
+    for obj, grounds in [(o, ground) for o in fresh] + [(o, added) for o in earlier]:
+        again = grounds is added
+        me = obj.data if again else _refine(obj)[0]
         n = len(me.vertices)
         co = np.empty(n * 3, dtype=np.float32)
         me.vertices.foreach_get("co", co)
@@ -147,13 +165,15 @@ def bake_water(objects):
         nrm = np.where(np.abs(nrm[:, 2:3]) >= LEVEL, (0.0, 0.0, 1.0), nrm)
         if _level_share(me, mw) > 0.9:
             nrm[:] = (0.0, 0.0, 1.0)
-        behind = np.full(n, np.inf)      # distance to ground behind (under) the surface
-        front = np.full(n, np.inf)       # distance to ground over it, where none is behind
         level = bool((nrm[:, 2] == 1.0).all())
         # straight up/down rays only meet meshes spanning the surface's x, y
         pad = np.array((0.0, 0.0, REACH) if level else (REACH, REACH, REACH))
         lo, hi = pts.min(axis=0) - pad, pts.max(axis=0) + pad
-        near = [g for g in ground if all(g.lo[k] <= hi[k] and g.hi[k] >= lo[k] for k in range(3))]
+        near = [g for g in grounds if all(g.lo[k] <= hi[k] and g.hi[k] >= lo[k] for k in range(3))]
+        if again and not near:
+            continue
+        # distances to ground behind (under) the surface, and over it where none is behind
+        behind, front = _stored(me, n) if again else (np.full(n, np.inf), np.full(n, np.inf))
         for up in (False, True):
             # behind first; in front only where nothing is behind (surface edge under a bank)
             dirs = nrm if up else -nrm
@@ -181,8 +201,8 @@ def bake_water(objects):
             attr = me.attributes.new(WATER_ATTRIBUTE, 'FLOAT2', 'POINT')
         attr.data.foreach_set("vector", np.stack([depth, np.ones(n)], axis=1).astype(np.float32).ravel())
         me.update()
-        verts += n
-    note = "water depth measured under %d surface(s), %d points (%.1f s)" % (len(water), verts,
+        surfaces, verts = surfaces + 1, verts + n
+    note = "water depth measured under %d surface(s), %d points (%.1f s)" % (surfaces, verts,
                                                                           time.perf_counter() - t0)
     ee = getattr(bpy.context.scene, "eevee", None)
     if ee is not None and not getattr(ee, "use_raytracing", True):
