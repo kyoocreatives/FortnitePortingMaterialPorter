@@ -537,7 +537,7 @@ public sealed class MaterialService
     }
 
     /// <summary>Bumped when what a cached texture file holds changes.</summary>
-    const int TextureCacheVersion = 5;     // 3: BC1-BC3 DDS with the legacy header and their mips; 5: normal maps X in alpha
+    const int TextureCacheVersion = 6;     // 3: BC1-BC3 DDS with the legacy header and their mips; 5: normal maps X in alpha; 6: UEFN colour adjustments
 
     /// <summary>Textures made here, not in the game (LEGO colour grids, an effect's exposed curve), written to GeneratedDir.</summary>
     // /MaterialPorter/Generated/<name>.<name> is GeneratedDir/<name>.png (or .hdr, linear), named for its content;
@@ -601,7 +601,10 @@ public sealed class MaterialService
                 // an array once cached as its first slice only (a tall slice counted as several): made again
                 var sliced = tex is UTexture2DArray && rec?.Texture is { } t && tex.PlatformData?.Mips?.FirstOrDefault() is { SizeZ: > 0 } m
                              && (t.Depth != m.SizeZ || (long) t.Height * m.SizeX != (long) t.Width * m.SizeY * t.Depth);
-                if (rec?.Version == TextureCacheVersion && rec.Texture != null && File.Exists(rec.Texture.File) && rec.Texture.Width >= full && !unpacked && !sliced)
+                // 6: UEFN project textures with colour adjustments (only those were made wrong before)
+                var current = rec?.Version == TextureCacheVersion
+                              || (rec?.Version == 5 && FortnitePorting.Exporting.MaterialPorter.TextureAdjustments.Of(tex) == null);
+                if (current && rec!.Texture != null && File.Exists(rec.Texture.File) && rec.Texture.Width >= full && !unpacked && !sliced)
                 {
                     Timing.Log($"texture {Bridge.ShortName(path)} (cached)", sw);
                     return Sampling(rec.Texture, tex);
