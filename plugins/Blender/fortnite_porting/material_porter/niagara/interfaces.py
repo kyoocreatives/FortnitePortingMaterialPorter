@@ -444,6 +444,58 @@ class Nothing:
         return zero_outputs(outputs)
 
 
+class Ground:
+    """World collision: line traces answered against a flat ground under the effect (System.ground), with the
+    engine's default physical material. An async trace's answer comes a tick later, by the id it was given."""
+
+    FRICTION, RESTITUTION = 0.7, 0.3
+
+    def __init__(self, system, kind, props):
+        self.system = system
+        self.tick, self.now, self.before = None, [], None
+
+    def _trace(self, count, args, at):
+        """Hits of the traces whose start and end (3 floats each) begin at args[at]: valid, position, normal."""
+        start = np.stack([vm.spread(vm.fl(a), count) for a in args[at:at + 3]], axis=1).astype(np.float64)
+        end = np.stack([vm.spread(vm.fl(a), count) for a in args[at + 3:at + 6]], axis=1).astype(np.float64)
+        g = self.system.ground
+        hit = (start[:, 2] >= g) & (end[:, 2] <= g) & (start[:, 2] > end[:, 2])
+        t = np.where(hit, (start[:, 2] - g) / np.where(hit, start[:, 2] - end[:, 2], 1.0), 0.0)
+        position = np.where(hit[:, None], start + (end - start) * t[:, None], 0.0)
+        position[hit, 2] = g
+        return hit, position
+
+    def _out(self, count, hit, position):
+        f = lambda v: np.where(hit, v, 0.0).astype(F)
+        return [vm._mask(hit), np.zeros(count, I), *[position[:, i].astype(F) for i in range(3)],
+                np.zeros(count, F), np.zeros(count, F), f(1.0), f(self.FRICTION), f(self.RESTITUTION), np.zeros(count, I)]
+
+    def function(self, name, specifiers, inputs, outputs):
+        if name == "PerformCollisionQuerySyncCPU" and outputs == 11:
+            return lambda count, args: self._out(count, *self._trace(count, args, len(args) - 9))
+        if name != "PerformCollisionQueryAsyncCPU" or outputs != 12:
+            return zero_outputs(outputs)        # scene depth, distance fields: GPU only
+
+        def trace(count, args):
+            if self.tick != self.system.ticks:
+                last = self.tick == self.system.ticks - 1
+                self.tick, self.before, self.now = self.system.ticks, self.now if last else [], []
+            at = len(args) - 9
+            hit, position = self._trace(count, args, at)
+            skip = vm.spread(vm.it(args[-2]), count) != 0
+            first = sum(len(h) for h, _ in self.now)
+            ids = np.where(skip, 0, first + np.arange(count) + 1).astype(I)
+            self.now.append((hit & ~skip, position))
+            asked = vm.spread(vm.it(args[at - 1]), count).astype(np.int64)
+            hits = np.concatenate([h for h, _ in self.before or []] or [np.zeros(0, bool)])
+            places = np.concatenate([p for _, p in self.before or []] or [np.zeros((0, 3))])
+            known = (asked > 0) & (asked <= len(hits))
+            index = np.where(known, asked - 1, 0)
+            got = known & (hits[index] if len(hits) else False)
+            return [ids] + self._out(count, got, places[index] if len(places) else np.zeros((count, 3)))
+        return trace
+
+
 class NoMesh:
     """A static mesh to sample (surface, vertices, sockets). None comes with the effect: the engine
     samples the mesh of the component the effect is on. The functions answer like the engine's with
@@ -480,7 +532,8 @@ for _kind in ("SkeletalMesh", "SocketReader"):
     INTERFACES["NiagaraDataInterface" + _kind] = Skeleton
 for _kind in ("Float", "Float2", "Float3", "Float4", "Position", "Color", "Quat", "Int32", "Bool"):
     INTERFACES["NiagaraDataInterfaceArray" + _kind] = Array
-for _kind in ("AudioPlayer", "AudioOscilloscope", "AudioSpectrum", "Export", "DebugDraw", "CollisionQuery", "SimpleCounter", "DataChannelWrite"):
+INTERFACES["NiagaraDataInterfaceCollisionQuery"] = Ground
+for _kind in ("AudioPlayer", "AudioOscilloscope", "AudioSpectrum", "Export", "DebugDraw", "SimpleCounter", "DataChannelWrite"):
     INTERFACES["NiagaraDataInterface" + _kind] = Nothing
 INTERFACES["NiagaraDataInterfaceArrayDistributionInt"] = Distribution
 

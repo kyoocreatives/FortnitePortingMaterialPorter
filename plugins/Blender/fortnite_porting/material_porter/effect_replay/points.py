@@ -263,6 +263,57 @@ def _keys(target, path, index, frames, values, loop):
         curve.modifiers.new('CYCLES')
 
 
+# a light component's properties a component renderer binds, as the light renderer's bindings
+COMPONENT_BINDINGS = {"RelativeLocation": "PositionBinding", "LightColor": "ColorBinding", "AttenuationRadius": "RadiusBinding",
+                      "Intensity": "IntensityBinding"}
+
+
+def component_light(renderer, exports):
+    """A component renderer spawning point lights, read as a light renderer: its bound properties as bindings, and
+    its template component's light (UE's PointLightComponent defaults where the asset leaves them) under MPLight.
+    None for other components."""
+    if "PointLightComponent" not in str((renderer.get("ComponentType") or {}).get("ObjectName")):
+        return None
+    ref = renderer.get("TemplateComponent") or {}
+    index = str(ref.get("ObjectPath") or "").rpartition(".")[2]
+    template = exports[int(index)]["props"] if index.isdigit() and int(index) < len(exports) else {}
+    out = {"MPLight": {
+        "Intensity": float(template.get("Intensity", 5000.0)),
+        "IntensityUnits": str(template.get("IntensityUnits", "Unitless")).split("::")[-1],
+        "InverseSquaredFalloff": bool(template.get("bUseInverseSquaredFalloff", True)),
+        "AttenuationRadius": float(template.get("AttenuationRadius", 1000.0)),
+        "FalloffExponent": float(template.get("LightFalloffExponent", 8.0)),
+        "Color": [((template.get("LightColor") or {}).get(c, 255) / 255.0) ** 2.2 for c in "RGB"],
+        "Count": int(renderer.get("ComponentCountLimit", LIGHTS_MAX)),
+    }}
+    for b in renderer.get("PropertyBindings") or []:
+        binding = COMPONENT_BINDINGS.get(b.get("PropertyName"))
+        if binding and (b.get("AttributeBinding") or {}).get("bBindingExistsOnSource", True):
+            out[binding] = b["AttributeBinding"]
+    for key in ("RendererVisibilityTagBinding", "RendererVisibility", "RendererEnabledBinding"):
+        if key in renderer:
+            out[key] = renderer[key]
+    return out
+
+
+def _component_power(track, renderer, pick, color):
+    """A light component's per-particle power and tint: the template's light with the bound intensity and radius,
+    in the units map lights are imported with (lights.light_candelas)."""
+    from ..lights import LIGHT_CANDELA_TO_WATTS, light_candelas
+    light = renderer["MPLight"]
+    n = len(color)
+    intensity = pick(track.get(bound(renderer, "IntensityBinding", ""), (light["Intensity"],)))[:, 0] if renderer.get("IntensityBinding") \
+        else np.full(n, light["Intensity"])
+    reach = pick(track.get(bound(renderer, "RadiusBinding", ""), (light["AttenuationRadius"],)))[:, 0] if renderer.get("RadiusBinding") \
+        else np.full(n, light["AttenuationRadius"])
+    # a bound colour goes through the component's FColor: clamped to 0-1
+    rgb = np.clip(color[:, :3], 0.0, 1.0) if renderer.get("ColorBinding") else np.tile(light["Color"], (n, 1))
+    candelas = np.array([light_candelas(dict(light, Intensity=float(i), AttenuationRadius=float(r)), 4.0 * np.pi)
+                         for i, r in zip(intensity, reach)])
+    peak = np.maximum(rgb.max(axis=1), 1e-6)
+    return candelas * LIGHT_CANDELA_TO_WATTS * peak, rgb / peak[:, None], reach
+
+
 def particle_lights(piece, track, renderer, keep, scale, start, loop, parent, root):
     """A light renderer's particles as point lights, one per particle alive at once (up to LIGHTS_MAX),
     keyed frame by frame: position, colour (Color, scaled by alpha if the renderer says so, plus
@@ -290,11 +341,14 @@ def particle_lights(piece, track, renderer, keep, scale, start, loop, parent, ro
     strength = rgb.max(axis=1)
     power = np.where(enabled, strength * falloff, 0.0)
     tint = rgb / np.maximum(strength, 1e-6)[:, None]
+    if renderer.get("MPLight"):
+        power, tint, reach = _component_power(track, renderer, pick, color)
+        radius = np.maximum(reach * scale, 1e-3)
     # each frame's particles in order: the n-th alive particle drives the n-th light
     order = np.argsort(frame, kind="stable")
     first = np.searchsorted(frame[order], np.arange(len(track.frames)))
     counts = np.bincount(frame, minlength=len(track.frames))
-    count = int(min(counts.max(), LIGHTS_MAX))
+    count = int(min(counts.max(), LIGHTS_MAX, (renderer.get("MPLight") or {}).get("Count", LIGHTS_MAX)))
     made = []
     for slot in range(count):
         light = bpy.data.lights.new("%s %d" % (piece.name, slot + 1), 'POINT')

@@ -404,8 +404,11 @@ public partial class ExportContext
                 };
                 break;
             }
+            case "NiagaraComponentRendererProperties"
+                when renderer.Properties.FirstOrDefault(p => p.Name.Text == "ComponentType")?.Tag?.GenericValue?.ToString()?.Contains("PointLightComponent") == true:
             case "NiagaraLightRendererProperties":
             {
+                // a component renderer's point lights play like a light renderer's (the plugin reads its template)
                 // light per particle; the plugin makes the lights (no material)
                 yield return new MaterialPorterMesh
                 {
