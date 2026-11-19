@@ -22,7 +22,7 @@ TYPES_RETRY = 10.0      # s before the grass type list is asked again after a fa
 MAX_DOTS = 60000        # placed instances drawn in the well at most (every n-th past that)
 PLACED = "mp_placed"    # a points object's: what instances.py placed
 GRASS = "mp_grass"      # a map landscape piece's MPGrass (JSON): its material's grass outputs and their types
-WEIGHTED = ("Weight Source", "Source Attribute", "Source Channel", "Source Image")     # per piece: never copied
+WEIGHTED = ("Weight Source", "Source Attribute", "Source Channel", "Source Image", "Paint Image")     # per piece: never copied
 
 # store: the mode's land_store.MaskStore (base: the paint store it was made from); selected: the picked entry's key;
 # rows: entries() cached; counts: {key: instances}; types: the game's grass types [{name, path, varieties}];
@@ -249,7 +249,14 @@ def source_values(obj, weight):
         px = px.reshape(h, w, 4)
         x = np.clip((uvs[:, 0] * w).astype(np.int64), 0, w - 1)
         y = np.clip((uvs[:, 1] * h).astype(np.int64), 0, h - 1)
-        return np.where(first >= 0, px[y, x, channel], 0.0).astype(np.float32)
+        v = px[y, x, channel]
+        paint = inputs.get("Paint Image")
+        if paint is not None and tuple(paint.size) == (w, h):
+            pp = np.empty(w * h * 4, np.float32)
+            paint.pixels.foreach_get(pp)
+            pp = pp.reshape(h, w, 4)[y, x]
+            v = np.clip(v + pp[:, 0] - pp[:, 1], 0.0, 1.0)
+        return np.where(first >= 0, v, 0.0).astype(np.float32)
     return None
 
 

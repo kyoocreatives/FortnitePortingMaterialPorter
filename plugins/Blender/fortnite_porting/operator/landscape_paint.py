@@ -1,7 +1,8 @@
 """Landscape panel: a landscape material put on custom meshes, set up from one place.
 
 Layers: each paint layer with its channel; Paint (its weightmap in Texture Paint, or its colour attribute in Vertex
-Paint, the brush in its channel's colour), Fill, Clear, Normalize. Features: the material's static switches (snow on a
+Paint, the brush in its channel's colour), Fill, Clear, Normalize. Grass: the material's grass masks, painted over
+(red adds grass, green removes it) and evaluated again from the layers. Features: the material's static switches (snow on a
 biome, scree, biome masks from paint...), applied by Update Material. Parameters: the material's own inputs."""
 import functools
 import json
@@ -492,6 +493,110 @@ class FPMP_OT_UpdateLandscapeMaterial(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def _grass_masks(obj):
+    """The grass outputs evaluated on obj (as point attributes, in images or both), sorted."""
+    from ..material_porter import grass_maps, grass_masks
+    names = {a.name[len(grass_masks.PREFIX):] for a in obj.data.attributes if a.name.startswith(grass_masks.PREFIX)}
+    return sorted(names | set(grass_maps.images(obj)))
+
+
+def _refresh_layers(meshes, masks):
+    from ..material_porter import scatter
+    for o in meshes:
+        scatter.refresh_weights(o, masks)
+
+
+class FPMP_OT_PaintGrassMask(bpy.types.Operator):
+    """Paint where this grass grows, over what the material's layers give (Texture Paint; Ctrl paints the material's
+    mask back). Scatter layers weighted by this mask follow"""
+    bl_idname = "fpmp.paint_grass_mask"
+    bl_label = "Paint Grass"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    mask: bpy.props.StringProperty()
+    remove: bpy.props.BoolProperty(name="Remove", description="Paint where it doesn't grow")
+
+    @classmethod
+    def poll(cls, context):
+        from ..material_porter import weightmaps
+        return (obj := _landscape(context)) is not None and bool(weightmaps.images(obj))
+
+    def execute(self, context):
+        from ..material_porter import grass_maps, weightmaps
+        obj = context.active_object
+        if obj.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        image = grass_maps.paint_image(obj, self.mask)
+        _refresh_layers(_set_meshes(context, obj), [self.mask])
+        _paint_density(obj)
+        mesh = obj.data
+        mesh.uv_layers.active = mesh.uv_layers[weightmaps.UV]
+        bpy.ops.object.mode_set(mode='TEXTURE_PAINT')
+        paint = context.tool_settings.image_paint
+        paint.mode, paint.canvas = 'IMAGE', image
+        _brush_color(context, paint, CHANNEL_COLORS[1] if self.remove else CHANNEL_COLORS[0])
+        brush = getattr(paint, "brush", None)
+        for settings in (getattr(paint, "unified_paint_settings", None),
+                         getattr(context.tool_settings, "unified_paint_settings", None), brush):
+            if settings is not None and hasattr(settings, "secondary_color"):
+                settings.secondary_color = (0.0, 0.0, 0.0)     # Ctrl: the material's mask back
+        if brush is not None:
+            for attr, value in (("blend", 'MIX'), ("use_alpha", False)):
+                try:
+                    setattr(brush, attr, value)
+                except (AttributeError, TypeError):
+                    pass
+        self.report({'INFO'}, "Painting where %s %s" % (self.mask, "doesn't grow" if self.remove else "grows"))
+        return {'FINISHED'}
+
+
+class FPMP_OT_ClearGrassPaint(bpy.types.Operator):
+    """Clear what was painted over this grass mask: the material's layers alone decide"""
+    bl_idname = "fpmp.clear_grass_paint"
+    bl_label = "Clear Grass Paint"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    mask: bpy.props.StringProperty()
+
+    @classmethod
+    def poll(cls, context):
+        return _landscape(context) is not None
+
+    def execute(self, context):
+        from ..material_porter import grass_maps
+        grass_maps.fill_paint(context.active_object, self.mask)
+        return {'FINISHED'}
+
+
+class FPMP_OT_UpdateGrassMasks(bpy.types.Operator):
+    """Evaluate the material's grass masks again from the layers painted now, over the meshes sharing these
+    weightmaps (the FP app must be running); scatter layers weighted by them follow"""
+    bl_idname = "fpmp.update_grass_masks"
+    bl_label = "Update Grass Masks"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return _landscape(context) is not None
+
+    def execute(self, context):
+        from ..material_porter import grass_masks
+        obj = context.active_object
+        if obj.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        names = _grass_masks(obj) or None
+        meshes = _set_meshes(context, obj)
+        for o in meshes:
+            try:
+                report = grass_masks.write(o, names)
+            except Exception as e:      # the app's answer, the graph: the user's to read
+                self.report({'WARNING'}, "Grass masks failed on %s: %s" % (o.name, e or type(e).__name__))
+                return {'CANCELLED'}
+            _refresh_layers([o], [w[len(grass_masks.PREFIX):] for w in report["written"]])
+        self.report({'INFO'}, "Grass masks updated on %d mesh%s" % (len(meshes), "" if len(meshes) == 1 else "es"))
+        return {'FINISHED'}
+
+
 class _LandscapePanel:
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -548,12 +653,42 @@ class FPMP_PT_LandscapePaint(_LandscapePanel, bpy.types.Panel):
             self.layout.operator(FPMP_OT_NormalizeLandscape.bl_idname, icon='NORMALIZE_FCURVES')
 
 
+class FPMP_PT_LandscapeGrass(_LandscapePanel, bpy.types.Panel):
+    """The material's grass masks: where its grass grows from the layers, painted over by hand"""
+    bl_label = "Grass"
+    bl_idname = "FPMP_PT_landscape_grass"
+    bl_parent_id = FPMP_PT_LandscapeLayers.bl_idname
+    bl_order = 1
+
+    @classmethod
+    def poll(cls, context):
+        from ..material_porter import weightmaps
+        return (obj := _landscape(context)) is not None and bool(weightmaps.images(obj))
+
+    def draw(self, context):
+        from ..material_porter import grass_maps
+        obj = context.active_object
+        paint = context.tool_settings.image_paint
+        painted = grass_maps.images(obj, grass_maps.PAINT)
+        green = paint.brush is not None and tuple(paint.brush.color)[:3] == CHANNEL_COLORS[1]
+        col = self.layout.column(align=True)
+        for mask in _grass_masks(obj):
+            row = col.row(align=True)
+            row.label(text=mask, translate=False)
+            on = obj.mode == 'TEXTURE_PAINT' and paint.canvas is not None and painted.get(mask) == paint.canvas
+            for remove, icon in ((False, 'ADD'), (True, 'REMOVE')):
+                op = row.operator(FPMP_OT_PaintGrassMask.bl_idname, text="", icon=icon, depress=on and green == remove)
+                op.mask, op.remove = mask, remove
+            row.operator(FPMP_OT_ClearGrassPaint.bl_idname, text="", icon='X').mask = mask
+        self.layout.operator(FPMP_OT_UpdateGrassMasks.bl_idname, icon='FILE_REFRESH')
+
+
 class FPMP_PT_LandscapeBiomes(_LandscapePanel, bpy.types.Panel):
     """The map-wide textures the material reads (biome masks, colour maps): paintable, a biome per channel"""
     bl_label = "Biome Maps"
     bl_idname = "FPMP_PT_landscape_biomes"
     bl_parent_id = FPMP_PT_LandscapeLayers.bl_idname
-    bl_order = 1
+    bl_order = 2
 
     @classmethod
     def poll(cls, context):
@@ -627,7 +762,7 @@ class FPMP_PT_LandscapeFeatures(_LandscapePanel, bpy.types.Panel):
     bl_idname = "FPMP_PT_landscape_features"
     bl_parent_id = FPMP_PT_LandscapeLayers.bl_idname
     bl_options = {'DEFAULT_CLOSED'}
-    bl_order = 2
+    bl_order = 3
 
     @classmethod
     def poll(cls, context):
@@ -653,7 +788,7 @@ class FPMP_PT_LandscapeMaterial(_LandscapePanel, bpy.types.Panel):
     bl_idname = "FPMP_PT_landscape_material"
     bl_parent_id = FPMP_PT_LandscapeLayers.bl_idname
     bl_options = {'DEFAULT_CLOSED'}
-    bl_order = 3
+    bl_order = 4
 
     @classmethod
     def poll(cls, context):
@@ -680,7 +815,7 @@ def _pack_weightmaps(*_):
     """Weightmaps and biome maps painted since the last save go into the .blend with it (they live only there)."""
     names = set()
     for o in bpy.data.objects:
-        for key in ("mp_weightmaps", "mp_biome_maps"):
+        for key in ("mp_weightmaps", "mp_biome_maps", "mp_grass_maps", "mp_grass_paint"):
             names |= set(dict(o.get(key) or {}).values())
     for name in names:
         image = bpy.data.images.get(name)
@@ -690,7 +825,8 @@ def _pack_weightmaps(*_):
 
 classes = (FPMP_OT_PaintLandscapeLayer, FPMP_OT_FillLandscapeLayer, FPMP_OT_NormalizeLandscape, FPMP_OT_LandscapeSwitch,
            FPMP_OT_MakeBiomeMap, FPMP_OT_RemoveBiomeMap, FPMP_OT_PaintBiome, FPMP_OT_FillBiome, FPMP_OT_FollowBiomes, FPMP_OT_UpdateLandscapeMaterial,
-           FPMP_PT_LandscapeLayers, FPMP_PT_LandscapePaint, FPMP_PT_LandscapeBiomes, FPMP_PT_LandscapeFeatures,
+           FPMP_OT_PaintGrassMask, FPMP_OT_ClearGrassPaint, FPMP_OT_UpdateGrassMasks,
+           FPMP_PT_LandscapeLayers, FPMP_PT_LandscapePaint, FPMP_PT_LandscapeGrass, FPMP_PT_LandscapeBiomes, FPMP_PT_LandscapeFeatures,
            FPMP_PT_LandscapeMaterial)
 
 
