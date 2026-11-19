@@ -2,6 +2,7 @@ import bpy
 import json
 import os
 import sys
+from functools import cache     # MP
 from math import radians
 from mathutils import Matrix, Vector, Euler, Quaternion
 
@@ -9,6 +10,7 @@ from .logger import Log
 
 blend_files = ["fortnite_porting_data.blend", "fortnite_porting_materials.blend"]
 
+@cache     # MP: read once, not per node group (thousands per map)
 def _read_meta_version() -> tuple:
     meta_path = os.path.join(os.path.dirname(__file__), "fortnite_porting_meta.json")
     if not os.path.exists(meta_path):
@@ -61,7 +63,8 @@ def ensure_blend_data_for_file(file_name):
     addon_dir = os.path.dirname(os.path.splitext(__file__)[0])
     blend_path = os.path.join(addon_dir, "data", file_name)
 
-    if loaded_versions.get(file_name) == current and _blend_library_data_present(blend_path):
+    from .material_porter import blend_data     # MP
+    if loaded_versions.get(file_name) == current and blend_data.library_present(blend_path, is_current_version_group):     # MP: names listed once, not the file opened per export
         return
 
     blend_node_group_names = []

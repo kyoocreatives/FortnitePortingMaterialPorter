@@ -134,7 +134,8 @@ class ExactChoice:
             material_slot.material = exact
             ensure_slot_uvs(material_slot, exact)
         if material.users == 0:
-            bpy.data.materials.remove(material)
+            from .import_run import remove_later
+            remove_later(material)
         material_hash_cache[hash_key] = exact
         material_name_cache[material_name.casefold()] = exact
         return True

@@ -9,6 +9,7 @@ import bpy
 
 from ..logger import Log
 from ..processing.enums import EExportType, EPrimitiveExportType
+from .stepped import keep_alive
 
 MAPS = (EExportType.WORLD, EExportType.PREFAB)
 # fetched from the app per material, in the order the line names them
@@ -24,10 +25,12 @@ def took(t0):
 
 
 def stage(text):
+    keep_alive()
     Log.info(text)
 
 
 def item(text, t0=None):
+    keep_alive()
     Log.info("    " + text + (" (%s)" % took(t0) if t0 is not None else ""))
 
 

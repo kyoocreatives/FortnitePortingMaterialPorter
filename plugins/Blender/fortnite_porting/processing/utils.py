@@ -121,7 +121,7 @@ def create_or_get_collection(name):
         bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection.children.get(fixed_name)
         return existing_collection
     
-    bpy.ops.object.select_all(action='DESELECT')
+    for o in bpy.context.selected_objects: o.select_set(False)     # MP: select_all cost 80 ms per export on a map
     
     new_collection = bpy.data.collections.new(fixed_name)
     bpy.context.scene.collection.children.link(new_collection)
