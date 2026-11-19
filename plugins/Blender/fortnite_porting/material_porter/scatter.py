@@ -103,15 +103,18 @@ INPUTS = (
 
 def group():
     """The shared node group, built, or rebuilt when built by another version (modifiers keep their values)."""
-    old = bpy.data.node_groups.get(GROUP)
-    if old is not None and old.get(VERSION_KEY) == VERSION:
-        return old
-    new = bpy.data.node_groups.new(GROUP if old is None else GROUP + " new", 'GeometryNodeTree')
-    _build(new)
-    new[VERSION_KEY] = VERSION
-    if old is not None:
-        _swap(old, new)
-    return new
+    current = bpy.data.node_groups.get(GROUP)
+    if current is None or current.get(VERSION_KEY) != VERSION:
+        old, current = current, bpy.data.node_groups.new(GROUP + " new", 'GeometryNodeTree')
+        _build(current)
+        current[VERSION_KEY] = VERSION
+        if old is not None:
+            _swap(old, current)
+        current.name = GROUP
+    # a terrain appended from another file brings its own copy (FP Scatter.001), maybe of an older version
+    for other in [g for g in bpy.data.node_groups if g != current and g.library is None and VERSION_KEY in g]:
+        _swap(other, current)
+    return current
 
 
 def _swap(old, new):
@@ -127,7 +130,6 @@ def _swap(old, new):
                         pass        # an input this version dropped or retyped
     old.user_remap(new)         # (a node editor showing it)
     bpy.data.node_groups.remove(old)
-    new.name = GROUP
 
 
 class _Nodes:

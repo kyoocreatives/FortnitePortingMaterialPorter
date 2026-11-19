@@ -576,6 +576,24 @@ for use_grid, cull in ((True, True), (True, False), (False, True), (False, False
     print("[scatter_check] TIMING 1 km2 density 46 UE %s, cull %s: eval %.3f s (%d instances)"
           % ("grid" if use_grid else "Halton", cull, time.perf_counter() - t6, n_grid))
 
+# --- a terrain appended from an older file brings its own group (FP Scatter.001, an input short): weight edits work
+appended = grid("Appended", 10, 2)
+aid = scatter.add_layer(appended, dict(BASE, density=10), blade)
+older = scatter.group().copy()
+older[scatter.VERSION_KEY] = scatter.VERSION - 1
+older.interface.remove(older.interface.items_tree["Paint Image"])
+older_name = older.name
+scatter._modifier(appended, aid).node_group = older
+scatter.update_layer(appended, aid, {"density": 12})
+try:
+    scatter.set_weight(appended, aid, {"attribute": "Grass01"})
+    moved = scatter._modifier(appended, aid).node_group == scatter.group()
+    check("appended older group: weight set, modifier on the current group",
+          moved and scatter._get(scatter._modifier(appended, aid), "Density") == 12.0)
+except Exception as e:
+    check("appended older group: weight set", False, repr(e))
+check("appended older group removed", older_name not in bpy.data.node_groups, older_name)
+
 print("[scatter_check] %d passed, %d failed" % (PASSES[0], len(FAILS)))
 if FAILS:
     sys.exit(1)
