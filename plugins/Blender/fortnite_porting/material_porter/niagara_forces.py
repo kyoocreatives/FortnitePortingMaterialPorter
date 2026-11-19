@@ -76,7 +76,9 @@ def _jitter(e, i, p, q, dt=0.0, **_):
 
 
 def _collision(e, i, p, q, **_):
-    e.collide = (i.get("Restitution", 0.25, q)[:, 0], i.get("Friction", 0.0, q)[:, 0], bool(i.get("Kill On Collision", 0.0, q)[0, 0]))
+    # its Kill On Collision input counts only when the static switch turns it on
+    kill = "KillOnCollision" in i.module.switches and bool(i.switch("KillOnCollision")) and bool(i.get("Kill On Collision", 1.0, q)[0, 0])
+    e.collide = (i.get("Restitution", 0.25, q)[:, 0], i.get("Friction", 0.0, q)[:, 0], kill)
 
 
 def _limit(e, i, p, q, **_):
