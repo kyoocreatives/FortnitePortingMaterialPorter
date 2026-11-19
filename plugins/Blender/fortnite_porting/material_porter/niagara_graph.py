@@ -15,6 +15,7 @@ import struct
 import numpy as np
 
 from .niagara_vm import F, I
+from .niagara_forces import FORCES
 
 RANDOMS = 32
 ATTRIBUTES = [("Position", "Vector3f"), ("Velocity", "Vector3f"), ("Color", "LinearColor"), ("SpriteSize", "Vector2f"),
@@ -363,14 +364,6 @@ def uncooked(system_props, export):
 
 # ---------------------------------------------------------------- the emitter
 
-def _noise(p, frequency, seed):
-    """A smooth, divergence-free-looking field in [-1, 1]^3 (curl noise's look: swirling, not random per frame)."""
-    k = 2 * np.pi / max(float(frequency), 1e-3)
-    s = seed * 1.618
-    x, y, z = p[:, 0] * k, p[:, 1] * k, p[:, 2] * k
-    return np.stack([np.sin(y + s) * np.cos(z * 0.7 + s), np.sin(z + 2 * s) * np.cos(x * 0.7 + s), np.sin(x + 3 * s) * np.cos(y * 0.7 + s)], axis=1)
-
-
 def _rotate(v, ypr):
     """Vectors turned by yaw/pitch/roll in degrees (UE's order)."""
     y, p, r = np.radians(ypr[0]), np.radians(ypr[1]), np.radians(ypr[2])
@@ -503,8 +496,12 @@ class Emitter:
             new["Position"] = at.copy()
         if ribbon is not None:
             new["RibbonID"] = ribbon.astype(np.int64)
+        # forces a spawn stage adds are kept only by Apply Initial Forces
+        new["Force"], new["Drag"], new["Limit"] = np.zeros((count, 3)), np.zeros(count), np.full(count, np.inf)
         for m in self.stages["ParticleSpawnScript"]:
             self._module(m, new, spawn=True)
+        for k in ("Force", "Drag", "Limit"):
+            del new[k]
         if at is not None:
             for m in self.stages["ParticleEventScript"]:
                 self._module(m, new, spawn=True, event_at=at)
@@ -539,6 +536,7 @@ class Emitter:
         p["Color"], p["SpriteSize"], p["Scale"] = p["BaseColor"].copy(), p["BaseSize"].copy(), p["BaseScale"].copy()
         p["RibbonWidth"] = p["BaseRibbonWidth"].copy()
         p["Force"], p["Drag"], p["Limit"] = np.zeros((len(p["Age"]), 3)), np.zeros(len(p["Age"])), np.full(len(p["Age"]), np.inf)
+        self.collide = None
         solved = False
         for m in self.stages["ParticleUpdateScript"]:
             if m.kind.startswith("SolveForcesAndVelocity"):
@@ -548,6 +546,8 @@ class Emitter:
                 self._module(m, p, dt=dt)
         if not solved:
             self._solve(dt, None, self._particles(p))
+        if self.collide is not None:
+            self._ground(*self.collide)
         p["SpriteRotation"] = p["SpriteRotation"] + p["RotationRate"] * dt
         for k in ("Force", "Drag", "Limit"):
             del p[k]
@@ -567,6 +567,18 @@ class Emitter:
         if over.any():
             p["Velocity"][over] *= (limit[over] / speed[over])[:, None]
         p["Position"] = p["Position"] + p["Velocity"] * dt
+
+    def _ground(self, restitution, friction, kill):
+        """Particles that fell through the ground (System.ground, as world traces hit it) put back on it, bounced."""
+        p = self.p
+        under = (p["Position"][:, 2] < self.system.ground) & (p["Velocity"][:, 2] < 0)
+        if not under.any():
+            return
+        p["Position"][under, 2] = self.system.ground
+        p["Velocity"][under, 2] *= -restitution[under]
+        p["Velocity"][under, :2] *= (1.0 - np.clip(friction[under], 0.0, 1.0))[:, None]
+        if kill:
+            p["Age"][under] = p["Lifetime"][under]
 
     # -- the modules
 
@@ -750,30 +762,6 @@ def _align(v, axis):
     return v @ m.T
 
 
-def _gravity(e, i, p, q, **_):
-    p["Force"] += i.get("Gravity", (0.0, 0.0, -980.0), q, 3, unknown=0.0) * p["Mass"][:, None]
-
-
-def _acceleration(e, i, p, q, **_):
-    p["Force"] += i.get("Acceleration", 0.0, q, 3, unknown=0.0) * p["Mass"][:, None]
-
-
-def _drag(e, i, p, q, **_):
-    p["Drag"] += i.get("Drag", 1.0, q)[:, 0]
-
-
-def _curl(e, i, p, q, **_):
-    strength = i.get("Noise Strength", 100.0, q)[:, 0]
-    frequency = float(i.get("Noise Frequency", 50.0, q)[0, 0])
-    seed = float(i.get("Random Seed", 0.0, q)[0, 0])
-    field = _noise(p["Position"] + e.age * 10.0, frequency, seed)
-    p["Force"] += field * strength[:, None] * p["Mass"][:, None]
-
-
-def _limit(e, i, p, q, **_):
-    p["Limit"] = np.minimum(p["Limit"], i.get("Velocity Limit", np.inf, q)[:, 0])
-
-
 def _scale_color(e, i, p, q, **_):
     scale = i.get("Scale RGBA", 1.0, q, 4) if i.has("Scale RGBA") else np.ones((q.n, 4))
     if i.has("Scale RGB"):
@@ -873,10 +861,9 @@ def _receive_location(e, i, p, q, event_at=None, **_):
 
 PLAYED = {
     "InitializeParticle": _initialize, "ShapeLocation": _shape, "SphereLocation": _shape, "BoxLocation": _shape,
-    "CylinderLocation": _shape, "AddVelocity": _velocity, "AddVelocityInCone": _velocity, "GravityForce": _gravity,
-    "AccelerationForce": _acceleration, "Drag": _drag, "CurlNoiseForce": _curl, "LimitVelocity": _limit,
+    "CylinderLocation": _shape, "AddVelocity": _velocity, "AddVelocityInCone": _velocity,
     "ScaleColor": _scale_color, "Color": _color, "ScaleSpriteSize": _scale_sprite, "ScaleSpriteSizeBySpeed": _scale_sprite,
     "ScaleMeshSize": _scale_mesh, "ScaleRibbonWidth": _scale_ribbon, "SpriteRotationRate": _rotation_rate,
     "DynamicMaterialParameters": _dynamic_parameters, "SubUVAnimation": _subuv, "GenerateLocationEvent": _location_event,
-    "ReceiveLocationEvent": _receive_location, "SetVariables": _assign,
+    "ReceiveLocationEvent": _receive_location, "SetVariables": _assign, **FORCES,
 }
