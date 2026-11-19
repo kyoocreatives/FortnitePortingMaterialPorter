@@ -80,7 +80,10 @@ public sealed class Bridge : IDisposable
             };
             // polled routes aren't logged: they'd bury what they poll for
             if (route is not ("ping" or "log" or "status-log"))
+            {
                 Log?.Invoke($"Blender asked for {route}{(path is null ? "" : " " + ShortName(path))} ({sw.ElapsedMilliseconds} ms)");
+                FortnitePorting.Exporting.MaterialPorter.IdleTrim.Touch();     // Blender at work: the memory trim waits
+            }
             Timing.Log($"bridge {route} {ShortName(path)}", sw);
         }
         catch (Exception e)
