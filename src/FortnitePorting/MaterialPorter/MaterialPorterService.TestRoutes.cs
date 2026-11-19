@@ -483,6 +483,7 @@ public partial class MaterialPorterService
                 managedMB = GC.GetTotalMemory(false) / mb, heapMB = info.HeapSizeBytes / mb, fragmentedMB = info.FragmentedBytes / mb,
                 committedMB = info.TotalCommittedBytes / mb, generations = info.GenerationInfo.ToArray().Select(g => g.SizeAfterBytes / mb),
                 collections = Enumerable.Range(0, GC.MaxGeneration + 1).Select(GC.CollectionCount),
+                trim = new { FortnitePorting.Exporting.MaterialPorter.IdleTrim.State.Exporting, FortnitePorting.Exporting.MaterialPorter.IdleTrim.State.Pending },
             };
         }
         if (route == "fork-status")

@@ -28,6 +28,7 @@ public class ExportSession
 
     public async Task<ExportData> RunAsync(IEnumerable<BaseExport> exports)
     {
+        using var running = MaterialPorter.IdleTrim.Exporting();     // MP: memory is given back once exports stop
         var list = new List<BaseExport>();
         foreach (var export in exports)
         {
