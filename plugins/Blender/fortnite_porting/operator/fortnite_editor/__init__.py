@@ -8,7 +8,7 @@ import time
 
 import bpy
 
-from . import (anim_play, anim_tab, asset_tab, fx_tab, browse_ops, logbook, remember, status_bar, cosmetics_page, files_tab, grid_draw, grid_ops, host, land_ops, land_tab, maps_ops, maps_tab, scatter_ops,
+from . import (anim_play, anim_tab, asset_tab, build_ops, fx_tab, browse_ops, logbook, remember, status_bar, cosmetics_page, files_tab, grid_draw, grid_ops, host, land_ops, land_tab, maps_ops, maps_tab, scatter_ops,
                mat_tab, preview, rig_ops, rig_tab, settings_tab, setup_page, tabs, textures, tool_tabs, workspaces)
 from .ui import blender as ui_blender
 from .state import STATE, active_filters, client, icon_failed, icon_wanted, reset_client, save_prefs, selected, tag_redraw
@@ -213,8 +213,11 @@ def _cosmetics_header(layout, context):
         row.ui_units_x = 6
         row.operator("fp.popup_open", text=cosmetics_page.plural(wm.fp_browse_type),
                      icon=tab_icon(wm.fp_browse_type)).name = "categories"
+    if "info" in folded and wm.fp_browse_type == "Build":      # the build menu's material and level
+        from . import build_page
+        build_page.header(layout, wm)
     if "info" in folded and selected(wm) is not None:      # and Import, the info column's action
-        layout.operator("fp.browse_import", text="Import", icon='IMPORT')
+        layout.operator("fp.browse_import", text="Place" if wm.fp_browse_type == "Build" else "Import", icon='IMPORT')
     narrow = bool(folded)
     row = layout.row(align=True)
     row.ui_units_x = 8 if narrow else 12
@@ -293,7 +296,7 @@ def _header(layout, context):
 
 classes = (FP_OT_browse_tab, FP_OT_engine_show, FP_OT_engine_start, FP_OT_engine_stop, FP_OT_engine_locate, FP_OT_browse_refresh, FP_OT_editor_tab)
 from . import quick_search  # noqa: E402  (Ctrl+Shift+F over any editor)
-modules = (grid_ops, browse_ops, asset_tab, files_tab, maps_tab, maps_ops, rig_tab, rig_ops, land_tab, land_ops, scatter_ops, mat_tab, anim_tab, anim_play, fx_tab, preview, settings_tab, tool_tabs, workspaces, quick_search)
+modules = (grid_ops, browse_ops, asset_tab, build_ops, files_tab, maps_tab, maps_ops, rig_tab, rig_ops, land_tab, land_ops, scatter_ops, mat_tab, anim_tab, anim_play, fx_tab, preview, settings_tab, tool_tabs, workspaces, quick_search)
 
 
 def _redraw_on_change(self, context):

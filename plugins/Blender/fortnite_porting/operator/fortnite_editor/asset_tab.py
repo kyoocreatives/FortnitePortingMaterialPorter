@@ -29,7 +29,9 @@ class FP_OT_browse_import(bpy.types.Operator):
 
     def execute(self, context):
         wm = context.window_manager
-        by_path = {i["path"]: i for i in (STATE["tabs"].get(wm.fp_browse_type) or {}).get("items") or []}
+        if wm.fp_browse_type == "Build":        # pieces go on the build grid
+            return bpy.ops.fp.build_place()
+        by_path ={i["path"]: i for i in (STATE["tabs"].get(wm.fp_browse_type) or {}).get("items") or []}
         found = [by_path[p] for p in picked(wm) if p in by_path]
         importing.start_all([(wm.fp_browse_type, i, STATE["picks"].get(i["path"], {})) for i in found])
         return {'FINISHED'}
