@@ -15,7 +15,7 @@ import re
 
 import bpy
 
-from . import landscape_layers, world
+from . import display_lut, landscape_layers, world
 from .images import own
 from .ue_graph.core import section_name
 from .ue_graph import BOUNDS_MAX, BOUNDS_MIN, PART_BOUNDS_MAX, PART_BOUNDS_MIN, PIXEL_NORMAL, WATER_DEPTH_DEFAULT, Val
@@ -1064,6 +1064,8 @@ class MaterialEnv:
 
     def volume(self, key):
         self.reusable = False
+        if display_lut.is_game_lut(key):
+            return display_lut.image(), display_lut.SIZE, display_lut.SIZE
         rec = self._record(key)
         img = self._image(key, rec)
         if rec is None:

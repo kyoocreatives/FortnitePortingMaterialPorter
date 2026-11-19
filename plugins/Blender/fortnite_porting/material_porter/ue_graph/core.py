@@ -455,7 +455,6 @@ def custom_handler(p):
 # scene inputs of renderer-only stand-ins. The coverage census skips them.
 UNREAD_PINS = {
     "*": {"CoordinatesDX", "CoordinatesDY", "MipValue", "AutomaticViewMipBiasValue"},
-    "DDX": {"Value"}, "DDY": {"Value"},
     "DepthFade": {"FadeDistance"}, "SceneDepth": {"Input"}, "SceneColor": {"Input"},
     "SceneDepthWithoutWater": {"Input"},
     "SceneTexture": {"Coordinates"}, "DistanceFieldApproxAO": {"BaseDistance", "Radius", "Normal", "Position"},

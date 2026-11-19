@@ -3,7 +3,7 @@
 import math
 
 from .core import (Attrs, NORMAL_PASS, PIXEL_NORMAL, TABLE, TexRef, Val, WATER_DEPTH_DEFAULT, SHELL_ATTRIBUTES, SHELL_VECTORS,
-                   render_tan_half_fov)
+                   render_tan_half_fov, reuse_key)
 
 
 class RendererMixin:
@@ -116,6 +116,31 @@ class RendererMixin:
         n.inputs[9].default_value = (0.0, 0.0, 0.0); n.inputs[10].default_value = (1.0, 1.0, 1.0)
         return Val(n.outputs[1], min(w, 3))
 
+    def screen_slope(self, v):
+        """UE's ddx / ddy, unsigned: how much a value changes over one pixel, the same both ways (so length(ddx, ddy)
+        is the full change). Shader nodes have no screen derivatives, but a Bump node differentiates its height: at
+        strength 1 its normal leans by atan(|world gradient|), times the world size of a pixel here."""
+        if v.const:
+            return self.const(0.0) if v.w == 1 else self.const((0.0,) * 3, v.w)
+
+        def make():
+            n = self._geometry("Normal")
+            # metres per pixel facing the camera, over sqrt 2 (one axis' share)
+            px = self.binop('DIVIDE', self.binop('MULTIPLY', self.pixel_depth(),
+                                                 self.comps(self.view_property("TanHalfFieldOfView"))[1]),
+                            self.binop('MULTIPLY', self.comps(self.view_size())[1], self.const(100.0 * math.sqrt(0.5))))
+            parts = []
+            for c in self.comps(v)[:min(v.w, 3)]:
+                bump = self.node("ShaderNodeBump", "ddx")
+                bump.inputs["Strength"].default_value = bump.inputs["Distance"].default_value = 1.0
+                self.link(c, bump.inputs["Height"]); self.link(n, bump.inputs["Normal"])
+                b = Val(bump.outputs[0], 3)
+                lean = self.binop('DIVIDE', self.vmath('LENGTH', self.vmath('CROSS_PRODUCT', n, b, out_w=3), out_w=1),
+                                  self.math('ABSOLUTE', self.vmath('DOT_PRODUCT', n, b)))
+                parts.append(self.binop('MULTIPLY', lean, px))
+            return parts[0] if v.w == 1 else self.combine(parts)
+        return self.reuse(("screen slope", reuse_key(v)), make)
+
     def stand_in(self, what, v):
         self.warnings.append("stand-in: " + what)
         return v
@@ -199,10 +224,7 @@ class RendererMixin:
             return self._hook("sky_light", lambda: self.stand_in("sky light as a flat grey", self.const((0.5, 0.5, 0.5), 3)),
                               d, r)
         if t in ("DDX", "DDY"):
-            # no screen derivatives in Blender's shader nodes: a tiny step
-            # (the sharp, infinitely-resolved limit of what they're used for)
-            v = P("Value")
-            return self.stand_in("%s as 1e-4" % t, self.const(0.0001) if v.w == 1 else self.const((0.0001,) * 3, v.w))
+            return self.screen_slope(P("Value"))
         if t == "DepthFade":
             # soft-particle fade against the scene's depth: InOpacity x saturate((scene depth - pixel
             # depth) / FadeDistance). Where the env can cast a ray behind this pixel (env.depth_behind:

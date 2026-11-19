@@ -31,7 +31,7 @@ graph's own maths is carried over as is, nothing re-derived by hand. Conventions
   UVs...) have no Blender slot and stay inside.
   Translator.material_attributes(path) gives a material's CARRIED attributes.
 * Renderer-only inputs (exposure, scene depth and colour, sky light, particles,
-  derivatives, virtual textures...) are stand-ins: what a still frame of a plain
+  virtual textures...) are stand-ins: what a still frame of a plain
   mesh gets (exposure 1, no particle, a far scene), or an env hook's answer.
   Each is reported as a warning ("stand-in: ...").
 
