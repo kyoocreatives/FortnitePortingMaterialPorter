@@ -39,6 +39,10 @@ from .custom import CustomMixin
 from .textures import TexturesMixin
 from .functions import FunctionsMixin
 
+# expressions with RGB, R, G, B, A, RGBA outputs whose channels come from the wire's mask
+MASKED_OUTPUTS = {"TextureSample", "TextureSampleParameter2D", "TextureSampleParameterCube",
+                  "TextureSampleParameter2DArray", "VectorParameter", "DoubleVectorParameter", "VertexColor"}
+
 class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, RendererMixin, CustomMixin, TexturesMixin, FunctionsMixin):
     def __init__(self, tree, env, x0=0, y0=0, parent=None):
         self.tree, self.env = tree, env
@@ -537,9 +541,14 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
         """Evaluate an FExpressionInput dict (or return default)."""
         if not (isinstance(ref, dict) and ref.get("ExpressionName") not in (None, "None")):
             return default
-        v = self.expr(g, g.key(ref), ref.get("OutputIndex", 0) or 0, scope)
-        if ref.get("Mask"):
-            idx = [i for i, k in enumerate(("MaskR", "MaskG", "MaskB", "MaskA")) if ref.get(k)]
+        key, out = g.key(ref), ref.get("OutputIndex", 0) or 0
+        idx = [i for i, k in enumerate(("MaskR", "MaskG", "MaskB", "MaskA")) if ref.get(k)] if ref.get("Mask") else None
+        if idx and out and idx != [out - 1] and T(g.by.get(key) or {}) in MASKED_OUTPUTS:
+            # UE compiles these whole and the wire's mask picks the channels: an old wire can keep
+            # the R pin's index with an RGB mask (Builder_2's Diffuse)
+            out = 5 if 3 in idx else 0
+        v = self.expr(g, key, out, scope)
+        if idx:
             v = self.mask(v, idx)
         return v
 
