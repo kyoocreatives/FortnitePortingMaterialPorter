@@ -984,10 +984,12 @@ check("EyeAdaptation is exposure 1", expr(lambda g: g.add("EyeAdaptation"))[0], 
 check("EyeAdaptationInverse at exposure 1", expr(lambda g: g.add(
     "EyeAdaptationInverse", LightValueInput=R(scalar(g, 3.5)), AlphaInput=R(scalar(g, 1.0))))[0], 3.5)
 check("AtmosphericLightVector is the sun", expr(lambda g: g.add("AtmosphericLightVector"))[0], (0.0, 0.6, 0.8))
-v, w = expr(lambda g: g.add("DDX", Value=R(scalar(g, 5.0))))
-check("DDX stand-in", v, 0.0001)
-if not any(x.startswith("stand-in: DDX") for x in w):
-    FAILS.append("DDX stand-in not reported: %r" % w)
+check("DDX of a constant is 0", expr(lambda g: g.add("DDX", Value=R(g.add("Constant", R=5.0))))[0], 0.0)
+g = G()
+dv, tr = run_val(g, g.add("DDY", Value=R(scalar(g, 5.0))))
+bumps = [n for n in tr.tree.nodes if n.bl_idname == "ShaderNodeBump"]
+if len(bumps) != 1 or not bumps[0].inputs["Height"].is_linked or any("DDY" in x for x in tr.warnings):
+    FAILS.append("DDY: one Bump node on the value, no stand-in (%d bumps, %r)" % (len(bumps), tr.warnings))
 check("DepthFade keeps its opacity", expr(lambda g: g.add("DepthFade", InOpacity=R(scalar(g, 0.4)),
                                                           FadeDistance=R(scalar(g, 50.0))))[0], 0.4)
 g = G()

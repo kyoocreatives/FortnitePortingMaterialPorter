@@ -578,13 +578,15 @@ def register():
     vehicle_rig.register()          # registers the armature's fpmp_ground property
     for m in _owner_panels():
         m.register()
-    from ..material_porter import effects
+    from ..material_porter import display_lut, effects
     effects.register()              # soft fade follows the render engine
+    display_lut.register()          # anime colours follow the view transform
 
 
 def unregister():
     from ..processing.context import vehicle_rig
-    from ..material_porter import effects
+    from ..material_porter import display_lut, effects
+    display_lut.unregister()
     effects.unregister()
     for m in _owner_panels():
         m.unregister()
