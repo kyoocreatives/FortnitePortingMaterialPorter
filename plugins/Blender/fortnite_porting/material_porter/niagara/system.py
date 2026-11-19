@@ -264,6 +264,7 @@ class System:
         # where each stands now and a tick ago (name: (position, quaternion) in character space; see place())
         self.reads, self.pose, self.pose_before = set(), {}, {}
         self.component = self.component_before = np.eye(4)
+        self.ground = None          # z (cm) of the ground world traces hit: the character's (or effect's) first stand
         self.placed, self.dt = None, 1.0 / 60.0
         # the camera a script asks for: position, forward, up, right (UE's axes, cm)
         self.camera = ((-500.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
@@ -469,6 +470,8 @@ class System:
         self.component_before, self.pose_before = self.component, self.pose
         if component is not None:
             self.component = np.asarray(component, np.float64).reshape(4, 4)
+            if self.ground is None:
+                self.ground = float(self.component[3, 2])
         if pose is not None:
             self.pose = pose
         if owner is not None:
@@ -584,6 +587,8 @@ class System:
 
     def tick(self, dt):
         self.dt = dt
+        if self.ground is None:
+            self.ground = 0.0
         self._owner(dt)
         if getattr(self, "uncooked", False):
             for e in list(self.emitters):

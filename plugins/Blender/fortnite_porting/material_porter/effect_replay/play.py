@@ -29,7 +29,7 @@ from .stand import (
     program,
     replay,
 )
-from .points import Track, bind_parameters, particle_lights, bindings, bound, points
+from .points import Track, bind_parameters, bindings, bound, component_light, particle_lights, points
 from .nodes import group, ribbons
 from .offset import APPLIED
 
@@ -308,6 +308,10 @@ def play(root):
                 piece.hide_render = piece.hide_viewport = True      # none of this replay's particles belong to it
                 continue
             if kind == "Light":
+                if "ComponentType" in renderer:
+                    renderer = component_light(renderer, exports)
+                    if renderer is None:
+                        continue
                 made = particle_lights(piece, track, renderer, keep, scale, start, loop, node if stand is None or emitter.local else None, root)
                 piece.hide_render = piece.hide_viewport = True
                 drawn += bool(made)
