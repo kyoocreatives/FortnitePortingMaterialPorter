@@ -160,7 +160,7 @@ class MeshImportContext(LightImportMixin):     # MP: spot and rect lights
             mp.actor(self, index)     # MP: a count every so often, not a line per actor
 
         mesh_name = path.split(".")[1]
-        if self.type in [EExportType.PREFAB, EExportType.WORLD] and (existing_mesh_data := bpy.data.meshes.get(mesh_name + "_LOD0")):
+        if self.type in [EExportType.PREFAB, EExportType.WORLD] and (existing_mesh_data := mp.shared_mesh(mesh_name)):     # MP: any LOD the first copy read
             imported_object = bpy.data.objects.new(name, existing_mesh_data)
             self.collection.objects.link(imported_object)
             

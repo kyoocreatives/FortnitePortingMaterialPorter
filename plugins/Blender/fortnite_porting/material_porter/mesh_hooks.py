@@ -393,6 +393,15 @@ def tile_placed(ctx, mesh):
     return mesh.get("Path") in placed
 
 
+def shared_mesh(name):
+    """A world's earlier copy of a mesh, to share: UEFormat names its data <name>_LOD<n>, n the LOD it read (a mesh
+    without the target LOD reads another one, which a LOD0-only lookup never found again)."""
+    for lod in range(8):
+        if (me := bpy.data.meshes.get("%s_LOD%d" % (name, lod))) is not None:
+            return me
+    return None
+
+
 def after_model(ctx, mesh, imported_object, imported_mesh):
     # a spline mesh's bend, custom data, white vertex colours
     from .placement import after_import
