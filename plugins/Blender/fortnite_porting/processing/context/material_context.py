@@ -9,6 +9,7 @@ from ...utils import *
 from ...logger import Log
 from ...material_porter.material_choice import ExactChoice     # MP
 from ...material_porter.material_onto import onto_selected     # MP
+from ...material_porter.images import own     # MP
 
 def create_texture_node(nodes, name, image, srgb):
     node = nodes.new(type="ShaderNodeTexImage")
@@ -258,7 +259,7 @@ class MaterialImportContext:
                 if mappings is None or texture_name in texture_ignore_names:
                     return
 
-                node = create_texture_node(nodes, name, self.import_image(path), srgb)
+                node = create_texture_node(nodes, name, own(self.import_image(path)), srgb)     # MP: purgeable once unused
                 x, y = get_socket_pos(target_node, target_node.inputs.find(mappings.slot))
                 if mappings.closure:
                     setup_closure(node, x, y, mappings.slot, target_node, nodes, links)
@@ -450,7 +451,7 @@ class MaterialImportContext:
             def make_texture(item, name):
                 try:
                     path = item.get("Texture").get("Path")
-                    return create_texture_node(nodes, name, self.import_image(path), item.get("Texture").get("sRGB"))
+                    return create_texture_node(nodes, name, own(self.import_image(path)), item.get("Texture").get("sRGB"))     # MP
                 except Exception:
                     traceback.print_exc()
                     return None

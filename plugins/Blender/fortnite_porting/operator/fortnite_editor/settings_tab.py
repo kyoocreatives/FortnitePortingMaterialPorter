@@ -118,6 +118,8 @@ def _panel(ui, col):
     kit_fields.checkbox(ui, "settings:arrows", r, apps.show_regions_visibility_toggle,
                         "Blender's Side Bar Arrows (all editors)",
                         kit_fields.write(apps, "show_regions_visibility_toggle", not apps.show_regions_visibility_toggle))
+    col.button("settings:free_images", "Free Unused Images", "mdi_Image", lambda context: bpy.ops.fp.free_images(),
+               tip="Remove imported textures no material uses (map imports do it on their own once done)")
     col.separator()
     if not settings_read():
         col.label("Waiting for FP...", ui.t.text3)

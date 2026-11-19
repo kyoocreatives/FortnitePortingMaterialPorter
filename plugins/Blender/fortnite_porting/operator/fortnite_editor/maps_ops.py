@@ -1,7 +1,7 @@
 """The Map tab's input over its view, through the editor's "Fortnite" keymap: click toggles a cell, drag paints cells
 (alt: removes), shift-drag boxes, the wheel zooms about the mouse, middle mouse pans, Home fits; the mouse highlights
 the cell it's over (the shell's hover hook). Then what the columns' buttons run: open a map, a place's cells, all/none,
-export/cancel, data layers, images."""
+export/cancel, data layers, images; freeing imports' unused images."""
 import bpy
 
 from . import host, tabs
@@ -312,9 +312,27 @@ class FP_OT_map_images(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class FP_OT_free_images(bpy.types.Operator):
+    """Remove the textures imports loaded that no material uses any more (map cells leave hundreds, packed in the file).
+Images you made or loaded yourself are never touched"""
+    bl_idname = "fp.free_images"
+    bl_label = "Free Unused Images"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        from ...material_porter.images import purge_unused
+        from . import logbook
+        n, mb = purge_unused()
+        text = "%d unused images freed (%d MB)" % (n, mb) if n else "No unused imported images"
+        logbook.write(text)
+        self.report({'INFO'}, text)
+        tag_redraw()
+        return {'FINISHED'}
+
+
 classes = (FP_OT_map_select, FP_OT_map_box, FP_OT_map_pan, FP_OT_map_zoom, FP_OT_map_fit,
            FP_OT_map_open, FP_OT_map_poi, FP_OT_map_all, FP_OT_map_clear, FP_OT_map_export, FP_OT_map_cancel,
-           FP_OT_map_layer, FP_OT_map_images)
+           FP_OT_map_layer, FP_OT_map_images, FP_OT_free_images)
 _keymaps = []
 
 
