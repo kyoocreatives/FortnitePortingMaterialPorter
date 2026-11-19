@@ -76,6 +76,7 @@ public partial class ExportContext
         var path = GetExportPath(asset, extension, embeddedAsset, excludeGamePath: Meta.CustomPath is not null);
         
         var returnValue = returnRealPath ? path : (embeddedAsset ? $"{asset.Owner.Name}/{asset.Name}.{asset.Name}" : asset.GetPathName());
+        if (!returnRealPath) returnValue = MPNestedPath(asset, embeddedAsset, returnValue);     // MP
 
         if (isNanite)
         {
@@ -368,6 +369,7 @@ public partial class ExportContext
         var returnValue = embeddedAsset
             ? $"{asset.Owner.Name}/{asset.Name}.{asset.Name}"
             : asset.GetPathName();
+        returnValue = MPNestedPath(asset, embeddedAsset, returnValue);     // MP
 
         if (!isNanite) return returnValue;
 
@@ -480,6 +482,7 @@ public partial class ExportContext
 
         if (obj is USplineMeshComponent splineComponent)
             directory += string.Concat("-", splineComponent.GetMeshId().AsSpan(0, 6));
+        directory += MPNestedSuffix(obj);     // MP
         
         var finalPath = $"{directory}.{ext.ToLower()}";
         return finalPath;
