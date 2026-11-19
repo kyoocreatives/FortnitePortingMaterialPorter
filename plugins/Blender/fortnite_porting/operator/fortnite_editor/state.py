@@ -117,20 +117,24 @@ _shown = {"key": None, "items": []}
 def items(wm):
     """The current tab's items, filtered (FP's filters), searched (every word in the name, set, series or path) and
     sorted; worked out again only when one of those changes (each draw asks)."""
+    from . import build_page
     tab = STATE["tabs"].get(wm.fp_browse_type) or {}
     found = tab.get("items") or []
     key = (id(found), len(found), STATE["items_rev"], wm.fp_browse_type, wm.fp_browse_filters, wm.fp_browse_search,
-           wm.fp_browse_sort)
+           wm.fp_browse_sort, build_page.filter_key(wm))
     if _shown["key"] != key:
         _shown.update(key=key, items=_items(wm, found))
     return _shown["items"]
 
 
 def _items(wm, found):
+    from . import build_page
     known = {t: g for _, fs in filter_groups(wm) for t, g in fs}
     on = [f for f in active_filters(wm) if f in known]       # filters of another tab don't apply here
     any_of = {t: g for t, g in known.items() if g}
     found = [i for i in found if _passes(i, on, any_of)]
+    if build_page.is_build(wm):     # one material and level, as the game's build menu
+        found = sorted((i for i in found if build_page.shows(wm, i)), key=build_page.is_tool)      # pieces, then tools
     words = wm.fp_browse_search.lower().split()
     if words:
         def text(i):

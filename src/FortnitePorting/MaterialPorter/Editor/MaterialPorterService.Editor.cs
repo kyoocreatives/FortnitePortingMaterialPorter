@@ -105,7 +105,8 @@ public partial class MaterialPorterService
             var items = loader.Source.Items.OfType<AssetItem>()
                 .Select(a => new
                 {
-                    name = a.CreationData.DisplayName, path = a.CreationData.Object.GetPathName(), icon = a.CreationData.IconPath,
+                    name = a.CreationData.DisplayName, path = a.CreationData.Object.GetPathName(),
+                    icon = a.CreationData.IconPath ?? ResourceIcon(a.CreationData.IconAssetPath),
                     id = a.CreationData.ID, rarity = a.Rarity.Description, series = a.Series?.DisplayName?.Text,
                     colors = a.Series?.Colors is { } c ? new[] { Hex(c.Color1), Hex(c.Color2), Hex(c.Color3) } : null,
                     set = a.SetName, description = a.CreationData.Description,
@@ -226,6 +227,27 @@ public partial class MaterialPorterService
         },
         data.Exports,
     }));
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> ResourceIcons = new();
+
+    /// <summary>An icon the app ships as a resource (avares://, the Builds tab's) as a generated texture the texture
+    /// route serves, written once and named for its content.</summary>
+    private static string? ResourceIcon(string? uri) => uri is null ? null : ResourceIcons.GetOrAdd(uri, u =>
+    {
+        if (Exporting.MaterialPorter.FigureRecipe.GeneratedDir is not { } dir) return null;
+        using var source = Avalonia.Platform.AssetLoader.Open(new Uri(u));
+        using var bytes = new MemoryStream();
+        source.CopyTo(bytes);
+        var name = $"Icon_{Path.GetFileNameWithoutExtension(u)}_{Convert.ToHexString(SHA1.HashData(bytes.ToArray()))[..8]}";
+        var file = Path.Combine(dir, name + ".png");
+        if (!File.Exists(file))
+        {
+            var part = file + "." + Environment.CurrentManagedThreadId + ".part";
+            File.WriteAllBytes(part, bytes.ToArray());
+            File.Move(part, file, true);
+        }
+        return Exporting.MaterialPorter.FigureRecipe.GeneratedRoot + name + "." + name;
+    });
 
     private static string Hex(FLinearColor color)
     {

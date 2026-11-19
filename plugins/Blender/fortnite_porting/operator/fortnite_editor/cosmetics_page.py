@@ -107,6 +107,9 @@ def side(ui, r):
 
 def info(ui, r):
     t, wm = ui.t, bpy.context.window_manager
+    from . import build_page
+    if build_page.is_build(wm):
+        return build_page.info(ui, r)
     item = selected(wm)
     if item is None:        # the column stays (a click must not move the grid under a double-click): a quiet state
         ui.label(r, "Nothing selected", t.text3, t.text, "center")
