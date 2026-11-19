@@ -44,6 +44,57 @@ def _brush_color(context, paint, rgb):
             pass        # an asset brush not made local: the unified colour paints
 
 
+DENSITY = "FP Paint Density"
+DENSITY_EDGE = 2.0          # m: the longest face edge Texture Paint gets
+DENSITY_FACES = 1_000_000
+
+
+def _paint_density(obj):
+    """Texture Paint drops every face with a corner behind the view, so a big quad paints nothing seen up close:
+    a Subdivide Mesh modifier first in the stack keeps the faces under DENSITY_EDGE (DENSITY_FACES at most)."""
+    import math
+    import numpy as np
+    me = obj.data
+    if not me.edges or not me.polygons:
+        return
+    co = np.empty(len(me.vertices) * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", co)
+    ends = np.empty(len(me.edges) * 2, dtype=np.int32)
+    me.edges.foreach_get("vertices", ends)
+    world = co.reshape(-1, 3) @ np.array(obj.matrix_world.to_3x3()).T
+    pairs = world[ends.reshape(-1, 2)]
+    longest = float(np.linalg.norm(pairs[:, 0] - pairs[:, 1], axis=1).max())
+    level = max(0, math.ceil(math.log2(max(longest, 1e-6) / DENSITY_EDGE)))
+    level = min(level, max(0, int(math.log(DENSITY_FACES / len(me.polygons), 4))))
+    mod = obj.modifiers.get(DENSITY)
+    if level == 0 and mod is None:
+        return
+    if mod is None:
+        mod = obj.modifiers.new(DENSITY, 'NODES')
+        mod.node_group = _density_group()
+        obj.modifiers.move(len(obj.modifiers) - 1, 0)
+    from ..material_porter.scatter import _set
+    _set(mod, "Level", level)
+
+
+def _density_group():
+    group = bpy.data.node_groups.get(DENSITY)
+    if group is not None:
+        return group
+    group = bpy.data.node_groups.new(DENSITY, "GeometryNodeTree")
+    group.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
+    level = group.interface.new_socket("Level", in_out='INPUT', socket_type='NodeSocketInt')
+    level.min_value, level.max_value = 0, 10
+    group.interface.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    nodes, links = group.nodes, group.links
+    inp, out = nodes.new("NodeGroupInput"), nodes.new("NodeGroupOutput")
+    sub = nodes.new("GeometryNodeSubdivideMesh")
+    links.new(inp.outputs["Geometry"], sub.inputs["Mesh"])
+    links.new(inp.outputs["Level"], sub.inputs["Level"])
+    links.new(sub.outputs["Mesh"], out.inputs["Geometry"])
+    return group
+
+
 def _new_layers(mat, obj):
     """Layers a rebuilt material reads that the meshes' weightmaps lack, added to them; whether there were any."""
     from ..material_porter import landscape_layers, weightmaps
@@ -102,6 +153,7 @@ class FPMP_OT_PaintLandscapeLayer(bpy.types.Operator):
         name, channel = where
         mesh = obj.data
         if (image := weightmaps.images(obj).get(name)) is not None:
+            _paint_density(obj)
             if weightmaps.UV in mesh.uv_layers:
                 mesh.uv_layers.active = mesh.uv_layers[weightmaps.UV]
             if obj.mode != 'TEXTURE_PAINT':
@@ -267,6 +319,7 @@ class FPMP_OT_PaintBiome(bpy.types.Operator):
                 obj = context.active_object
                 layer = obj.data.uv_layers.get(biome_maps.uv_name(self.param, self.index))
                 obj.data.uv_layers.active = layer
+        _paint_density(obj)
         if obj.mode != 'TEXTURE_PAINT':
             bpy.ops.object.mode_set(mode='TEXTURE_PAINT')
         paint = context.tool_settings.image_paint
