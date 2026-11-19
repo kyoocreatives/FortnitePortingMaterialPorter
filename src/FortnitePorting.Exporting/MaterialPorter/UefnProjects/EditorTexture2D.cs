@@ -54,6 +54,7 @@ public class EditorTexture2D : UTexture2D
         var split = new Lazy<byte[]?[]>(() =>
         {
             var all = TextureSources.Pixels(this, source);
+            if (all != null && source.Format == "TSF_BGRA8") TextureAdjustments.Of(this)?.ApplyBgra8(all, SRGB);
             if (all == null || source.Mips == 1) return [all];
             var parts = new byte[]?[source.Mips];
             long at = 0;
