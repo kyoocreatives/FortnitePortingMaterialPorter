@@ -23,6 +23,7 @@ def _landscape_layers(value, out=None):
 
 
 DROP_DELAY = 10.0
+_MAPS = [False]     # a map or prefab came since the last drop: its cells leave textures no material uses
 
 
 def _drop_when_idle():
@@ -35,6 +36,12 @@ def _drop_when_idle():
     dropped = drop_unused_blend_data()
     if dropped:
         print("[material_porter] %d unused datablocks dropped" % dropped)
+    if _MAPS[0]:
+        _MAPS[0] = False
+        from .images import purge_unused
+        n, mb = purge_unused()
+        if n:
+            print("[material_porter] %d unused images freed (%d MB)" % (n, mb))
     return None
 
 
@@ -52,6 +59,9 @@ def import_run(exports):
     from . import landscape_layers
     names = ", ".join(str(e.get("Name")) for e in exports or [])
     landscape_layers.INCOMING = _landscape_layers(exports)
+    from ..processing.enums import EExportType
+    if any(e.get("Type") in (EExportType.WORLD, EExportType.PREFAB) for e in exports or []):
+        _MAPS[0] = True
     status.post("Importing %s" % names, state="begin")
     t0 = time.perf_counter()
     objects0 = {o.name for o in bpy.data.objects}
