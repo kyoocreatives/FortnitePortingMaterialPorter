@@ -39,7 +39,8 @@ public partial class MapViewModel
         try
         {
             await Task.Run(() => ProjectFiles.Register(UEParse.Provider));
-            await FortnitePorting.Application.AppServices.Files.Initialize();
+            if (!FortnitePorting.Application.AppServices.Files.IsLoading)     // a tree never built is built later with them
+                await FortnitePorting.Application.AppServices.Files.Initialize();
             await LoadMapsAsync();
         }
         catch (Exception e)

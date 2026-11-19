@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.FileProvider.Vfs;
 using FortnitePorting.Exporting.MaterialPorter;
@@ -16,6 +18,8 @@ public sealed record MountedProject(string Name, string Mount, string Folder, st
 /// tab, the exporter and Material Porter read them like the game's own. Read-only: files are only opened to read.</summary>
 public static class ProjectFiles
 {
+    record struct Listed(MountedProject? Project, Dictionary<string, GameFile>? Files, string? Error);
+
     static readonly string[] Extensions = [".uasset", ".umap", ".uexp", ".ubulk"];
 
     public static IReadOnlyList<MountedProject> Mounted { get; private set; } = [];
@@ -31,15 +35,13 @@ public static class ProjectFiles
     public static int Register(AbstractVfsFileProvider provider)
     {
         if (!Fork.Islands || provider.Files is not FileProviderDictionary files) return 0;
-        MaterialPorterService.ApplyProjectFolders();
+        var gameMounts = Task.Run(() => GameMounts(provider));     // beside the disk listing
+        var ahead = Interlocked.Exchange(ref _listing, null);
+        var (projects, listed) = ahead is not null && ahead.Provider == provider ? ahead.Listing.Result : ListAll(provider);
         var added = new Dictionary<string, GameFile>(StringComparer.OrdinalIgnoreCase);
         var mounted = new List<MountedProject>();
         var skipped = new List<string>();
-        // each project's files listed in parallel (the disk is the cost), then kept in discovery order
-        var projects = IslandProjects.All;
-        var game = GameMounts(provider);
-        var listed = new (MountedProject? Project, Dictionary<string, GameFile>? Files, string? Error)[projects.Count];
-        System.Threading.Tasks.Parallel.For(0, projects.Count, i => listed[i] = List(projects[i], provider));
+        var game = gameMounts.Result;
         for (var i = 0; i < projects.Count; i++)
         {
             var (project, projectFiles, error) = listed[i];
@@ -76,13 +78,33 @@ public static class ProjectFiles
         return added.Count;
     }
 
+    sealed record Ahead(AbstractVfsFileProvider Provider, Task<(IReadOnlyList<IslandProjects.Project>, Listed[])> Listing);
+
+    static Ahead? _listing;
+
+    /// <summary>Starts reading the projects' folders (3+ s of disk) while the game's containers mount; Register uses it.</summary>
+    public static void ListAhead(AbstractVfsFileProvider provider)
+    {
+        if (Fork.Islands) _listing = new Ahead(provider, Task.Run(() => ListAll(provider)));
+    }
+
+    // each project's files listed in parallel (the disk is the cost), kept in discovery order
+    static (IReadOnlyList<IslandProjects.Project>, Listed[]) ListAll(AbstractVfsFileProvider provider)
+    {
+        MaterialPorterService.ApplyProjectFolders();
+        var projects = IslandProjects.All;
+        var listed = new Listed[projects.Count];
+        Parallel.For(0, projects.Count, i => listed[i] = List(projects[i], provider));
+        return (projects, listed);
+    }
+
     // One project's files as provider entries, with its maps (the one named after the project first).
-    static (MountedProject?, Dictionary<string, GameFile>?, string?) List(IslandProjects.Project project, AbstractVfsFileProvider provider)
+    static Listed List(IslandProjects.Project project, AbstractVfsFileProvider provider)
     {
         try
         {
             var content = ContentDir(project);
-            if (content == null) return (null, null, null);     // only revision-control data, nothing synced
+            if (content == null) return new Listed(null, null, null);     // only revision-control data, nothing synced
             var baseDir = Directory.GetParent(content)!;
             var prefix = ProjectPaths.Prefix(project.Mount);
             var files = new Dictionary<string, GameFile>(StringComparer.OrdinalIgnoreCase);
@@ -98,26 +120,29 @@ public static class ProjectFiles
             }
             var main = "/" + project.Mount + "/" + project.Mount;
             maps = maps.OrderBy(m => !m.Equals(main, StringComparison.OrdinalIgnoreCase)).ThenBy(m => m, StringComparer.OrdinalIgnoreCase).ToList();
-            return (new MountedProject(project.Name, project.Mount, project.Folder, content, files.Count, maps), files, null);
+            return new Listed(new MountedProject(project.Name, project.Mount, project.Folder, content, files.Count, maps), files, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return (null, null, e.Message);
+            return new Listed(null, null, e.Message);
         }
     }
 
     /// <summary>Game feature plugins the game's own containers hold (islands included), by folder name.</summary>
     static HashSet<string> GameMounts(AbstractVfsFileProvider provider)
     {
-        var mounts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var vfs in provider.MountedVfs)
+        // every container's keys (4 M): one container per core
+        return provider.MountedVfs.AsParallel().SelectMany(vfs =>
+        {
+            var mounts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var key in vfs.Files.Keys)
                 if (key.StartsWith(ProjectPaths.GameFeatures, StringComparison.OrdinalIgnoreCase))
                 {
                     var end = key.IndexOf('/', ProjectPaths.GameFeatures.Length);
                     if (end > 0) mounts.Add(key[ProjectPaths.GameFeatures.Length..end]);
                 }
-        return mounts;
+            return mounts;
+        }).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Mounts of the game's decrypted islands ("FortniteGame/Plugins/GameFeatures/<guid>/").</summary>
