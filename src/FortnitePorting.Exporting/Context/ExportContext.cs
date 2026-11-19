@@ -97,6 +97,7 @@ public partial class ExportContext
             returnValue = $"{asset.Owner.Name}/{assetName}.{assetName}";
         }
         
+        if (MPWaitForWriter(path, synchronousExport)) return returnValue;     // MP: another export is writing it
         var shouldExport = asset switch
         {
             UTexture texture => MaterialPorterTextureNeedsExport(texture, path),     // MP: against the capped mip, once per export
@@ -130,6 +131,7 @@ public partial class ExportContext
             } 
         });
         
+        if (!MPClaimWrite(path, synchronousExport, exportTask)) return returnValue;     // MP: one writer per file across exports
         ExportTasks.Add(exportTask);
 
         if (synchronousExport)
@@ -319,6 +321,7 @@ public partial class ExportContext
         var path = GetExportPath(asset, MeshExtension(Meta.Settings.MeshFormat), embeddedAsset, excludeGamePath: Meta.CustomPath is not null);
         var hasNaniteFile = files.Any(file => file.NameSuffix == "_Nanite");
         var nanitePath = hasNaniteFile ? ApplyNameSuffix(path, "_Nanite") : null;
+        if (MPWaitForWriter(path, false)) return PluginObjectPath(asset, embeddedAsset, hasNaniteFile);     // MP: another export is writing it
         var shouldExport = !File.Exists(path) || IsOutdatedUEFormat(path)
             || (nanitePath is not null && (!File.Exists(nanitePath) || IsOutdatedUEFormat(nanitePath)));
 
@@ -345,6 +348,7 @@ public partial class ExportContext
                 }
             });
 
+            if (!MPClaimWrite(path, false, exportTask)) return PluginObjectPath(asset, embeddedAsset, hasNaniteFile);     // MP: one writer per file across exports
             ExportTasks.Add(exportTask);
             exportTask.Start();
         }

@@ -33,6 +33,7 @@ namespace FortnitePorting.MaterialPorter;
 //   maps-export?id=&cells=0;4&flags=Actors,..&filter=&layers=&main=1   the export payload, or {cancelled: true}
 //                                                    (main=1: the map's own level too; with no cells, alone;
 //                                                    settings=Name:Value;: Blender export settings for this export)
+//                                                    next=5;6: the cells asked for next, exported ahead (MapsAhead)
 //   maps-export?id=&terrain=0;4                      only the landscape pieces under these cells (no Exports: none there)
 //   maps-cancel?run=                                 cancels the map exports in flight, and that run's cells still on their way
 //   maps-images?id=&kinds=minimap,height,normal,weight   {files:[{kind, path}]}
@@ -197,6 +198,13 @@ public partial class MaterialPorterService
 
     private static async Task<object?> MapsExportAsync(NameValueCollection query)
     {
+        var mine = ClaimCellAhead(query) ?? ExportCellAsync(query);
+        StartCellsAhead(query);
+        return await mine;
+    }
+
+    private static async Task<object?> ExportCellAsync(NameValueCollection query)
+    {
         var run = query["run"] ?? "";
         using var status = StatusLog.Instance.Exporting("Exporting map cells");
         var (meta, settings) = EditorExportMeta(query["settings"]);
@@ -252,7 +260,7 @@ public partial class MaterialPorterService
 
         if (meta.CancellationToken.IsCancellationRequested) return new { cancelled = true };
         StatusLog.Instance.Write($"Map {map.MapInfo.Name}: {worlds.Count} levels from {picked.Count} cells{(main ? " and its own level" : "")}, {meta.WorldFlags}");
-        await WorldGate.WaitAsync(meta.CancellationToken);
+        await CellGate.WaitAsync(meta.CancellationToken);
         try
         {
             var session = new ExportSession(meta);
@@ -263,7 +271,7 @@ public partial class MaterialPorterService
         }
         finally
         {
-            WorldGate.Release();
+            CellGate.Release();
         }
     }
 
@@ -271,6 +279,7 @@ public partial class MaterialPorterService
     {
         // a run's exports only (another Blender's go on); no run: all of them
         if (!string.IsNullOrEmpty(run)) CancelledRuns[run] = 0;
+        DropCellsAhead(run);
         var metas = MapExports.Where(e => string.IsNullOrEmpty(run) || e.Value == run).Select(e => e.Key).ToList();
         foreach (var meta in metas)
         {

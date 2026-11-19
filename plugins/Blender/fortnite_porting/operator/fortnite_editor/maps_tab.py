@@ -187,7 +187,9 @@ def _send_next(e):
     terrain = cell == maps_export.TERRAIN
     query = {"id": queue.map_id, "cells": "" if terrain else str(cell), "flags": options.get("flags", ""),
              "filter": options.get("filter", ""), "layers": options.get("layers", ""), "run": options.get("run", "0"),
-             "settings": options.get("settings", "")}
+             "settings": options.get("settings", ""),
+             # the app exports these ahead while this one imports
+             "next": ";".join(str(c) for c in queue.cells[:2] if c != maps_export.TERRAIN)}
     if terrain and options.get("tiles"):
         query["terrain"] = options["tiles"]
     elif terrain:
