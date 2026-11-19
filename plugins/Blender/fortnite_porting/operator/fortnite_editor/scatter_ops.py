@@ -148,6 +148,7 @@ def update_masks(pieces, names=None):
         except Exception as e:      # the app's answer, the graph: any failure is the user's to read, not a crash
             failed = "%s: %s" % (obj.name, e or type(e).__name__)
             continue
+        core().refresh_weights(obj, [w[len(core().GRASS):] for w in report.get("written") or []])
         written += len(report.get("written") or [])
         for k, c in (report.get("unknown") or {}).items():
             unknown[k] = unknown.get(k, 0) + c
@@ -167,6 +168,7 @@ def _missing_masks(pieces, names):
 
 def empty_outputs(pieces, names):
     """The grass outputs whose mask is 0 on every piece (one not evaluated isn't empty: it scatters unweighted)."""
+    from ...material_porter import grass_maps
     sc = core()
     out = []
     for n in names:
@@ -174,9 +176,15 @@ def empty_outputs(pieces, names):
         if not attrs or any(a is None or a.data_type != 'FLOAT' for a in attrs):
             continue
         empty = True
-        for a in attrs:
-            v = np.empty(len(a.data), np.float32)
-            a.data.foreach_get("value", v)
+        for p, a in zip(pieces, attrs):
+            image = grass_maps.images(p).get(n)      # finer than the vertices where there is one
+            if image is not None:
+                v = np.empty(len(image.pixels), np.float32)
+                image.pixels.foreach_get(v)
+                v = v.reshape(-1, 4)[:, 0]
+            else:
+                v = np.empty(len(a.data), np.float32)
+                a.data.foreach_get("value", v)
             if len(v) and float(v.max()) > 0.0:
                 empty = False
                 break

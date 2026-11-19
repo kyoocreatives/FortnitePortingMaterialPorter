@@ -20,10 +20,10 @@ import uuid
 import bpy
 import numpy as np
 
-from . import ground, landscape_layers, scatter_biomes, weightmaps
+from . import grass_maps, ground, landscape_layers, scatter_biomes, weightmaps
 
 GROUP = "FP Scatter"
-VERSION = 5
+VERSION = 6
 VERSION_KEY = "mp_scatter_version"
 KEY = "mp_scatter"
 MASK = "mp_scatter_"            # + id: the layer's paint mask (float, point domain)
@@ -80,6 +80,7 @@ INPUTS = (
     ("Source Attribute", 'NodeSocketString', "", None, None, "Float attribute (Attribute) or colour attribute (Layer)"),
     ("Source Channel", 'NodeSocketInt', 0, 0, 3, "Channel of the colour attribute or image: R, G, B, A"),
     ("Source Image", 'NodeSocketImage', None, None, None, "Weightmap image, read through UV map " + weightmaps.UV),
+    ("Paint Image", 'NodeSocketImage', None, None, None, "Painted over the source image: red adds, green removes"),
     ("Mask", 'NodeSocketString', "", None, None, "The layer's paint mask (float point attribute, absent = 1)"),
     "Look",
     ("Biome", 'NodeSocketInt', 0, 0, 64, "The biome a map-wide biome mask reads here, 1-based (0: the world's, by "
@@ -478,6 +479,11 @@ def _weight(b, I, by_image):
     image = b.node("GeometryNodeImageTexture", 1, 22, (I["Source Image"], uv), interpolation='Linear',
                    extension='EXTEND')
     texel = b.channel(image.outputs["Color"], I["Source Channel"], image.outputs["Alpha"], 2, 22)
+    # no Paint Image reads black: nothing added or removed
+    paint = b.node("GeometryNodeImageTexture", 1, 24, (I["Paint Image"], uv), interpolation='Linear', extension='EXTEND')
+    rgb = b.node("FunctionNodeSeparateColor", 2, 24, (paint.outputs["Color"],)).outputs
+    texel = b.math('ADD', texel, b.math('SUBTRACT', rgb[0], rgb[1], 3, 24), 3, 22)
+    texel = b.node("ShaderNodeMath", 4, 23, (texel, 0.0), operation='ADD', use_clamp=True).outputs[0]
     source = b.switch('FLOAT', by_image, 1.0, texel, 4, 22)
     # clamped: interpolated weights of 1 come out a hair above it
     return b.node("ShaderNodeMath", 5, 20, (b.attribute('FLOAT', WEIGHT, 4, 20)["Attribute"], source),
@@ -750,25 +756,32 @@ def layers(obj):
 
 def _source(obj, weight):
     """Weight Source inputs of a weight form."""
-    off = {"Weight Source": "None"}
+    off = {"Weight Source": "None", "Paint Image": None}
     if not weight:
         return off
     if weight.get("attribute"):
         name = weight["attribute"]
-        return {"Weight Source": "Attribute", "Source Attribute": name if name.startswith("mp_") else GRASS + name}
+        mask = name[len(GRASS):] if name.startswith(GRASS) else None if name.startswith("mp_") else name
+        image = grass_maps.images(obj).get(mask) if mask else None
+        if image is not None:       # the mask at the weightmaps' resolution, the user's paint over it
+            return {"Weight Source": "Image", "Source Image": image, "Source Channel": 0,
+                    "Paint Image": grass_maps.images(obj, grass_maps.PAINT).get(mask)}
+        return {"Weight Source": "Attribute", "Source Attribute": name if name.startswith("mp_") else GRASS + name,
+                "Paint Image": None}
     if weight.get("image"):
         image = bpy.data.images.get(weight["image"])
         if image is None:
             raise ValueError("no image %r" % weight["image"])
-        return {"Weight Source": "Image", "Source Image": image, "Source Channel": int(weight.get("channel", 0))}
+        return {"Weight Source": "Image", "Source Image": image, "Source Channel": int(weight.get("channel", 0)),
+                "Paint Image": None}
     if weight.get("layer"):
         where = landscape_layers.table(obj).get(weight["layer"])
         if where is None:
             raise ValueError("%s has no landscape layer %r" % (obj.name, weight["layer"]))
         maps = weightmaps.images(obj)
         if where[0] in maps:
-            return {"Weight Source": "Image", "Source Image": maps[where[0]], "Source Channel": where[1]}
-        return {"Weight Source": "Layer", "Source Attribute": where[0], "Source Channel": where[1]}
+            return {"Weight Source": "Image", "Source Image": maps[where[0]], "Source Channel": where[1], "Paint Image": None}
+        return {"Weight Source": "Layer", "Source Attribute": where[0], "Source Channel": where[1], "Paint Image": None}
     raise ValueError("unknown weight %r" % (weight,))
 
 
@@ -780,6 +793,21 @@ def set_weight(obj, layer, weight):
     records = _records(obj)
     records[layer]["weight"] = weight
     _save(obj, records)
+
+
+def grass_mask(weight):
+    """The grass output a weight form reads, None for another source."""
+    name = (weight or {}).get("attribute") or ""
+    return name[len(GRASS):] if name.startswith(GRASS) else None if name.startswith("mp_") or not name else name
+
+
+def refresh_weights(obj, masks=None):
+    """The layers weighted by these grass masks (None: any) read them again (their images once evaluated, the user's
+    paint once made)."""
+    for layer, record in _records(obj).items():
+        mask = grass_mask(record.get("weight"))
+        if mask and (masks is None or mask in masks) and _modifier(obj, layer) is not None:
+            _apply(obj, _current(obj, layer), _source(obj, record["weight"]))
 
 
 def update_layer(obj, layer, settings):

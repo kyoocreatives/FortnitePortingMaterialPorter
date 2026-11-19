@@ -298,7 +298,73 @@ def main():
     check("missing output reported", rep["missing"] == ["Nope"], rep)
     check("written list", rep["written"] == ["mp_grass_Gravel", "mp_grass_Grass01"], rep.get("written"))
 
+    one_quad(app)
     real_hera()
+
+
+def one_quad(app):
+    """6. A one-quad custom terrain (four vertices) with gravel painted in its weightmap's left half: the masks follow
+    the paint per texel into images, a scatter layer weighted by Grass01 reads them (none on the gravel), and the
+    user's paint over the mask adds (red) and removes (green) grass."""
+    from fpmp_baseline.material_porter import grass_maps, scatter
+    S = 40.0
+    me = bpy.data.meshes.new("quad")
+    me.from_pydata([(0, 0, 3), (S, 0, 3), (S, S, 3), (0, S, 3)], [], [(0, 1, 2, 3)])
+    quad = bpy.data.objects.new("quad", me)
+    bpy.context.scene.collection.objects.link(quad)
+    quad.location = (biome_x(0.2), 0.0, 0.0)
+    me.materials.append(bpy.data.materials["MI_Fixture"])
+    quad["mp_landscape"] = 1.0
+    bpy.context.view_layer.update()
+    weightmaps.ensure([quad], ["Gravel", "Snow"])
+    image = weightmaps.images(quad)[landscape_layers.table(quad)["Gravel"][0]]
+    w, h = image.size
+    px = weightmaps._pixels(image).reshape(h, w, 4)
+    px[:, : w // 2, landscape_layers.table(quad)["Gravel"][1]] = 1.0
+    weightmaps._store(image, px)
+    rep = grass_masks.write(quad, ["Grass01", "Gravel"], app=app)
+    check("quad images written", len(rep["images"]) == 2, rep)
+    mask = grass_maps.images(quad).get("Grass01")
+    if mask is None:
+        return
+    m = weightmaps._pixels(mask).reshape(h, w, 4)[..., 0]
+    close("quad Grass01 on gravel", m[:, : w // 2 - 1], 0.0, 0.005)
+    close("quad Grass01 off gravel", m[:, w // 2 + 1:], 1.0, 0.005)
+
+    blade = bpy.data.objects.new("blade", bpy.data.meshes.new("blade"))
+    lid = scatter.add_layer(quad, {"density": 2000}, blade, weight={"attribute": "Grass01"})
+    mod = scatter._modifier(quad, lid)
+    check("quad layer reads the mask image", scatter._get(mod, "Weight Source") == "Image"
+          and scatter._get(mod, "Source Image") == mask, scatter._get(mod, "Weight Source"))
+
+    def xs():
+        ev = quad.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        geometry = bpy.types.GeometrySet.from_evaluated_object(ev)
+        cloud = geometry.instances_pointcloud()
+        if cloud is None or not len(cloud.points):
+            return np.zeros(0)
+        co = np.empty(len(cloud.points) * 3, np.float32)
+        cloud.attributes["position"].data.foreach_get("vector", co)
+        return co.reshape(-1, 3)[:, 0]       # local, as the layer leaves them
+
+    x = xs()
+    left, right = int((x < S / 2 - 0.5).sum()), int((x > S / 2 + 0.5).sum())
+    check("quad scatter: none on the gravel", left == 0 and right > 1000, (left, right))
+
+    paint = grass_maps.paint_image(quad, "Grass01")
+    scatter.refresh_weights(quad, ["Grass01"])
+    pp = weightmaps._pixels(paint).reshape(h, w, 4)
+    pp[: h // 2, : w // 4, 0] = 1.0             # grass added on a quarter of the gravel
+    pp[: h // 2, 3 * w // 4:, 1] = 1.0          # removed from a quarter of the grass
+    weightmaps._store(paint, pp)
+    quad.update_tag()
+    x = xs()
+    added = int((x < S / 4 - 0.5).sum())
+    removed = int(((x > 3 * S / 4 + 0.5)).sum())
+    check("quad paint adds and removes", added > 200 and removed < 0.7 * right / 2, (added, removed, right))
+    grass_maps.fill_paint(quad, "Grass01")
+    quad.update_tag()
+    check("quad paint cleared", int((xs() < S / 2 - 0.5).sum()) == 0)
 
 
 def real_hera():

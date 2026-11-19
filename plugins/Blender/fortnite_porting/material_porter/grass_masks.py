@@ -1,5 +1,6 @@
 """Grass masks: a landscape material's LandscapeGrassOutput inputs evaluated per terrain vertex (numpy), stored as float
-point attributes mp_grass_<name> for scatter layers to weigh by.
+point attributes mp_grass_<name> for scatter layers to weigh by; on a terrain painted in weightmaps also per texel, into
+images (grass_maps) that scatter reads instead.
 
     weights = evaluate(obj, ["Grass01", "Snow"])     # {name: (n,) float32}
     report = write(obj, placement["MPGrass"])        # every output MPGrass lists (None: all the material has)
@@ -55,11 +56,12 @@ def _uv(mesh, name):
 
 
 class Terrain:
-    """What the graph reads from a terrain mesh, per vertex (UE space)."""
+    """What the graph reads from a terrain mesh, per vertex (UE space); with `texels` (grass_maps.Texels) per texel."""
 
-    def __init__(self, obj):
+    def __init__(self, obj, texels=None):
         import bpy
         self.obj, mesh = obj, obj.data
+        self.texels = texels
         self.n = len(mesh.vertices)
         m = np.array(obj.matrix_world, dtype=np.float64)
         co = np.empty(self.n * 3, dtype=DT)
@@ -71,6 +73,10 @@ class Terrain:
         nor = nor.reshape(-1, 3) @ np.linalg.inv(m[:3, :3])        # normals go by the inverse transpose
         nor /= np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-12)
         self.normal = (nor * (1.0, -1.0, 1.0)).astype(DT)
+        if texels is not None:
+            self.n, self.position = texels.n, texels.at(self.position).astype(DT)
+            nor = texels.at(self.normal)
+            self.normal = (nor / np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-12)).astype(DT)
         self.actor = (np.array(obj.matrix_world.translation) * (100.0, -100.0, 100.0)).astype(DT)[None]
         self.world = bool(obj.get(landscape_layers.ALL))        # a mesh a landscape material was put on
         self.table, self.maps = landscape_layers.table(obj), weightmaps.images(obj)
@@ -108,18 +114,23 @@ class Terrain:
                 return None
             v = np.empty(len(a.data) * 4, dtype=DT)
             a.data.foreach_get("color", v)
-            w = _per_vertex(mesh, v.reshape(-1, 4)[:, channel], a.domain)
+            w = self._at(_per_vertex(mesh, v.reshape(-1, 4)[:, channel], a.domain))
         hidden = float(self.obj.get(landscape_layers.hide_key(name), 0.0) or 0.0)
         return (w * (1.0 - hidden)).astype(DT)
 
+    def _at(self, per_vertex):
+        return per_vertex if self.texels is None or per_vertex is None else self.texels.at(per_vertex).astype(DT)
+
     def weights_uv(self):
+        if self.texels is not None:
+            return self.texels.uv.astype(DT)
         return self._once("weights uv", lambda: _uv(self.obj.data, weightmaps.UV))
 
     def uv(self, index):
         """UE's texture coordinate `index` (u, 1 - v); on a mesh a landscape material was put on, or without the UV map,
         the world in 1 m quads (env.uv)."""
         def make():
-            got = None if self.world else _uv(self.obj.data, "UV%d" % index)
+            got = None if self.world else self._at(_uv(self.obj.data, "UV%d" % index))
             if got is None:
                 a, b = ((0, 1), (0, 2), (1, 2))[min(index, 2)]
                 return (self.position[:, (a, b)] / 100.0).astype(DT)
@@ -237,14 +248,17 @@ def _slots(obj, material):
     return [(mats[i], slot == i) for i in used if np.any(slot == i)]
 
 
-def _evaluate(obj, outputs, material, app):
+def _evaluate(obj, outputs, material, app, texels=None, pixels=None):
     from .build import KEY_PATH
     app = _app(app)
-    terrain = Terrain(obj)
+    terrain = Terrain(obj, texels)
     if isinstance(outputs, dict):           # a whole MPGrass
         outputs = outputs.get("outputs")
-    result, unknown, stand_ins, missing, pixels = {}, {}, set(), None, {}
+    result, unknown, stand_ins, missing = {}, {}, set(), None
+    pixels = {} if pixels is None else pixels
     for mat, where in _slots(obj, material):
+        if where is not None and texels is not None:
+            where = where[texels.corners[:, 0]]
         if mat is None or not mat.get(KEY_PATH):
             raise ValueError("%s has no game material to read grass masks from" % obj.name)
         entry = app.get("material", mat[KEY_PATH])
@@ -284,7 +298,10 @@ def evaluate(obj, outputs=None, material=None, app=None, report=None):
 
 
 def write(obj, outputs=None, material=None, app=None):
-    """evaluate() into float point attributes mp_grass_<name> on obj's mesh; returns the report (plus "written")."""
+    """evaluate() into float point attributes mp_grass_<name> on obj's mesh, and on a terrain painted in weightmaps
+    per texel into its mask images (grass_maps); returns the report (plus "written", "images")."""
+    from . import grass_maps
+    app = _app(app)
     result, report = _evaluate(obj, outputs, material, app)
     mesh = obj.data
     for name, values in result.items():
@@ -297,4 +314,15 @@ def write(obj, outputs=None, material=None, app=None):
         a.data.foreach_set("value", values)
     mesh.update()
     report["written"] = [attribute(n) for n in result]
+    found = grass_maps.texels(obj)
+    report["images"] = []
+    if found is not None and result:
+        values, pixels = {}, {}
+        for part in found.parts():          # a 4096 x 4096 map in pieces: every expression is an array per texel
+            got, _ = _evaluate(obj, outputs, material, app, part, pixels)
+            for name, v in got.items():
+                values.setdefault(name, []).append(v)
+        values = {name: np.concatenate(v) for name, v in values.items()}
+        grass_maps.store(obj, found, values)
+        report["images"] = [grass_maps.mask_image(obj, n).name for n in values]
     return report
