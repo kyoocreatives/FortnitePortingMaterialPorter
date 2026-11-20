@@ -1370,7 +1370,9 @@ def _reachable(root):
 def _record_shape(mat, root, env, entry):
     """Mark a build as copyable by other instances of its shape: each image node with the texture parameters it came
     from, each input with its parameter and graph default."""
-    key_of = {img.name: key for key, img in env._images.items() if img is not None}
+    # a volume texture is a list of slice images
+    key_of = {img.name: key for key, imgs in env._images.items()
+              for img in (imgs if isinstance(imgs, list) else [imgs]) if img is not None}
     for t in [mat.node_tree] + _reachable(root):
         for n in t.nodes:
             if n.bl_idname != "ShaderNodeTexImage" or n.image is None:
