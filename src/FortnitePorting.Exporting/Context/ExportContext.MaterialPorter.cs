@@ -117,7 +117,7 @@ public partial class ExportContext
                 Hidden = Meta.WorldFlags.HasFlag(EWorldFlags.Hidden),
             };
             var scan = new MapScan { Name = package, Key = package };
-            var reader = new MapReader(new MapGame { Provider = FileProvider }, options, scan);
+            var reader = new MapReader(new MapGame { Provider = FileProvider }, options, scan) { ActorPackages = Meta.MPActorPackages };
             // UEFN island cells aren't in the runtime hash (FP never visits them); read them too
             var levels = Meta.MPLevels ?? [package, ..IslandCells(level, package)];
             try

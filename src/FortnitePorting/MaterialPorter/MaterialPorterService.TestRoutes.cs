@@ -912,6 +912,13 @@ public partial class MaterialPorterService
         using var meta = AppServices.AppSettings.ExportSettings.CreateExportMeta(EExportLocation.Blender);
         meta.WorldFlags = (query["actors"] == "0" ? 0 : EWorldFlags.Actors | EWorldFlags.InstancedFoliage) | (query["landscape"] == "1" ? EWorldFlags.Landscape : 0)
                          | (query["lights"] == "0" ? 0 : EWorldFlags.Lights) | (query["decals"] == "0" ? 0 : EWorldFlags.Decals) | (query["effects"] == "0" ? 0 : EWorldFlags.Effects) | (query["hidden"] == "1" ? EWorldFlags.Hidden : 0);
+        // project=1: a UEFN project map, all its cells' actor packages read in place of its level (as the Map page does)
+        if (query["project"] == "1")
+        {
+            var index = await Exporting.MaterialPorter.ProjectMapIndex.GetAsync(Game.Provider, path, ProjectFiles.MapCacheDir, System.Threading.CancellationToken.None);
+            meta.MPLevels = index.Cells.Values.SelectMany(c => c).ToList();
+            meta.MPActorPackages = index.Actors;
+        }
         var session = new ExportSession(meta);
         Exporting.Context.ExportContext.MaterialPorterActorFilter = query["actor"];
         if (query["track"] is { } track)

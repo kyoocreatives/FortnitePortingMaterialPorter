@@ -105,6 +105,7 @@ public sealed class ProjectMap : WorldPartitionMap
     {
         var picked = cells.ToList();
         meta.MPLevels = picked.SelectMany(c => Index?.Cells.GetValueOrDefault(c) ?? []).ToList();
+        meta.MPActorPackages = Index?.Actors;
         meta.MPLayerOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var layer in layers)
             if (Index?.Layers.GetValueOrDefault(layer) is { } byCell)
