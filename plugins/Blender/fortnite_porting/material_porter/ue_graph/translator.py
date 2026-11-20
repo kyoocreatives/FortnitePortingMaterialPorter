@@ -501,9 +501,21 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
         self._normal_src = normal if npin else (lambda: None)
         for n in names:
             pin = next((k for k, a in PIN_ATTRIBUTE.items() if a == n and linked(pins.get(k))), None)
-            out[n] = self.input(g, pins[pin], {}, None) if pin else attribute_default(n)
+            out[n] = self.input(g, pins[pin], {}, None) if pin else self.pin_constant(pins.get(n), n) or attribute_default(n)
         out.update(self.water_outputs(g))
         return out
+
+    # pins UE never takes an inline constant for (CompileWithDefault, MIR's root node)
+    NO_PIN_CONSTANT = ("Normal", "Tangent", "WorldPositionOffset", "Anisotropy", "PixelDepthOffset", "Displacement")
+
+    def pin_constant(self, pin, name):
+        """An unlinked output pin's own value (the editor's "Use Constant", set when its default is typed in), or None."""
+        if not isinstance(pin, dict) or not pin.get("UseConstant") or name in self.NO_PIN_CONSTANT:
+            return None
+        c = pin.get("Constant")
+        if isinstance(c, dict):
+            return self.const(tuple(float(c.get(k, 0.0)) for k in "RGB"), 3)
+        return self.const(float(c), 1) if isinstance(c, (int, float)) else None
 
     def rvt_base_color(self):
         """What the material writes to its runtime virtual texture's Base Color (None when it writes none); the same
