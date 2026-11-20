@@ -31,6 +31,7 @@ public sealed class MapReader
     readonly MapScan scan;
     readonly ConcurrentDictionary<string, Lazy<UObject>> templates = new(StringComparer.OrdinalIgnoreCase);
     readonly ConcurrentDictionary<string, byte> streamed = new(StringComparer.OrdinalIgnoreCase);
+    readonly UncookedArchetypes uncooked = new();
     public readonly ConcurrentBag<MapMesh> Placed = new();
     public readonly ConcurrentBag<MapLight> Lights = new();
     public readonly ConcurrentBag<MapDecal> Decals = new();
@@ -52,7 +53,7 @@ public sealed class MapReader
     UObject Template(UObject o)
     {
         var t = o.Template;
-        if (t == null) return null;
+        if (t == null) return uncooked.Of(o);
         string path;
         try { path = t.GetPathName(); }
         catch { return null; }
@@ -174,6 +175,8 @@ public sealed class MapReader
         public readonly Matrix4x4 Parent;
         public string Level { get; init; }
         public bool Hidden { get; init; }
+        /// <summary>How many attachments across actor packages led here.</summary>
+        public int Depth { get; init; }
         readonly Dictionary<UObject, Matrix4x4> worlds = new(ReferenceEqualityComparer.Instance);
 
         public LevelContext(MapReader reader, Dictionary<string, List<UObject>> byActor, Matrix4x4 parent)
@@ -191,18 +194,53 @@ public sealed class MapReader
             if (worlds.TryGetValue(c, out var w)) return w;
             var local = reader.Local(c);
             UObject parent = null;
+            Matrix4x4? external = null;
             // the level's own attachment only: a template's points into its Blueprint
             if (Ref(c, "AttachParent") is { } ap)
             {
-                var owner = ap.ResolvedObject?.Outer?.Name.Text;
-                var name = ap.Name;
-                if (owner != null) parent = Components(owner).FirstOrDefault(x => x.Name == name);
+                // a parent in another actor's package (World Partition saves each actor apart)
+                external = reader.ExternalWorld(c, ap, Depth);
+                var owner = external == null ? ap.ResolvedObject?.Outer?.Name.Text : null;
+                if (owner != null) parent = Components(owner).FirstOrDefault(x => x.Name == ap.Name);
             }
             if (parent == null && root != null && !ReferenceEquals(c, root)) parent = root;
-            w = parent != null && guard < 32 ? local * World(parent, null, guard + 1) : local * Parent;
+            w = external is { } e ? local * e
+                : parent != null && guard < 32 ? local * World(parent, null, guard + 1) : local * Parent;
             worlds[c] = w;
             return w;
         }
+    }
+
+    /// <summary>A UEFN project map's actor packages by actor name, for attachments across them (null elsewhere).</summary>
+    public IReadOnlyDictionary<string, string> ActorPackages { get; init; }
+    readonly ConcurrentDictionary<string, Matrix4x4?> externalWorlds = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The world matrix of c's attach parent when it's another actor's component in that actor's own package (an import
+    /// "PersistentLevel.Actor.Component"), read there; null when it's not one or can't be read.
+    /// </summary>
+    Matrix4x4? ExternalWorld(UObject c, FPackageIndex ap, int depth)
+    {
+        if (ActorPackages == null || depth > 8 || !ap.IsImport || c.Owner is not global::CUE4Parse.UE4.Assets.Package pkg) return null;
+        var import = pkg.ImportMap[-ap.Index - 1];
+        if (import.OuterIndex is not { IsImport: true } outer) return null;
+        var actor = pkg.ImportMap[-outer.Index - 1].ObjectName.Text;
+        var component = import.ObjectName.Text;
+        if (!ActorPackages.TryGetValue(actor, out var key)) return null;
+        return externalWorlds.GetOrAdd(actor + "." + component, _ =>
+        {
+            try
+            {
+                var exports = game.Provider.LoadPackage(key).GetExports().ToList();
+                var comps = exports.Where(e => e.Outer?.Name.Text == actor && e.ExportType.Contains("Component", StringComparison.Ordinal)).ToList();
+                if (comps.FirstOrDefault(x => x.Name == component) is not { } target) return null;
+                var owner = exports.FirstOrDefault(e => e.Name == actor);
+                var rootName = owner == null ? null : RefChain(owner, "RootComponent")?.Name;
+                var ctx = new LevelContext(this, new Dictionary<string, List<UObject>> { [actor] = comps }, Matrix4x4.Identity) { Depth = depth + 1 };
+                return ctx.World(target, comps.FirstOrDefault(x => x.Name == rootName));
+            }
+            catch { return null; }
+        });
     }
 
     /// <summary>Devices: nothing of theirs is placed (they play when someone interacts).</summary>

@@ -22,7 +22,7 @@ namespace FortnitePorting.Exporting.MaterialPorter;
 public sealed class ProjectMapIndex
 {
     public const int DefaultCellSize = 12800;
-    public const int CurrentVersion = 2;        // 2: the unloaded layers' actors kept (Layers)
+    public const int CurrentVersion = 3;        // 2: the unloaded layers' actors kept (Layers); 3: Actors
 
     public string Stamp { get; init; } = "";
     public int CellSize { get; init; } = DefaultCellSize;
@@ -32,6 +32,8 @@ public sealed class ProjectMapIndex
     /// <summary>Runtime data layers that start unloaded (the map's events, which Verse loads): layer name -> "x_y" -> actor
     /// package keys. Exported only when picked; their actors are counted in Skipped too.</summary>
     public Dictionary<string, Dictionary<string, List<string>>> Layers { get; init; } = new();
+    /// <summary>Actor name -> its package key: an actor attached to another reads where that one is.</summary>
+    public Dictionary<string, string> Actors { get; init; } = new();
     public int Version { get; init; }
 
     /// <summary>Every cell holding something: the map's own and its layers'.</summary>
@@ -104,7 +106,7 @@ public sealed class ProjectMapIndex
         }
     }
 
-    sealed record Actor(string Key, string Type, FVector Location, bool EditorOnly, string[] Layers);
+    sealed record Actor(string Key, string Name, string Type, FVector Location, string? Parent, bool EditorOnly, string[] Layers);
 
     static ProjectMapIndex Build(IFileProvider provider, IReadOnlyList<string> keys, string stamp, CancellationToken ct)
     {
@@ -130,11 +132,15 @@ public sealed class ProjectMapIndex
                         actor = lazy.GetExport(x);
                 }
                 if (actor == null) { Interlocked.Increment(ref unreadable); return; }
-                var location = actor.TryGetValue(out FPackageIndex root, "RootComponent") && root.Load() is { } component
-                    ? component.GetOrDefault("RelativeLocation", FVector.ZeroVector) : FVector.ZeroVector;
+                var component = actor.TryGetValue(out FPackageIndex root, "RootComponent") ? root.Load() : null;
+                var location = component?.GetOrDefault("RelativeLocation", FVector.ZeroVector) ?? FVector.ZeroVector;
+                // attached to another actor (in its own package): the location is relative to that one's
+                var parent = component != null && component.TryGetValue(out FPackageIndex ap, "AttachParent") && ap.IsImport
+                             && package.ImportMap[-ap.Index - 1].OuterIndex is { IsImport: true } owner
+                    ? package.ImportMap[-owner.Index - 1].ObjectName.Text : null;
                 var layers = actor.TryGetValue(out FSoftObjectPath[] paths, "DataLayerAssets")
                     ? paths.Select(p => Layer(p.AssetPathName.Text)).ToArray() : [];
-                actors[i] = new Actor(keys[i], actor.ExportType, location, actor.GetOrDefault("bIsEditorOnlyActor", false), layers);
+                actors[i] = new Actor(keys[i], actor.Name, actor.ExportType, location, parent, actor.GetOrDefault("bIsEditorOnlyActor", false), layers);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -155,6 +161,18 @@ public sealed class ProjectMapIndex
 
         var index = new ProjectMapIndex { Stamp = stamp, Version = CurrentVersion };
         if (unreadable > 0) index.Skipped["unreadable"] = unreadable;
+        var byName = new Dictionary<string, Actor>(StringComparer.Ordinal);
+        foreach (var a in actors)
+            if (a != null) byName[a.Name] = a;
+        foreach (var (name, a) in byName) index.Actors[name] = a.Key;
+        // near enough for its cell: the parents' locations added (their rotations left out)
+        FVector Placed(Actor a)
+        {
+            var at = a.Location;
+            for (var (p, guard) = (a.Parent, 0); p != null && guard < 8 && byName.TryGetValue(p, out var up); p = up.Parent, guard++)
+                at += up.Location;
+            return at;
+        }
         foreach (var a in actors)
         {
             if (a == null) continue;
@@ -164,7 +182,8 @@ public sealed class ProjectMapIndex
                 : a.EditorOnly ? "editor-only actors"
                 : a.Layers.Any(Hidden) ? "unloaded data layers"
                 : null;
-            var cell = $"{(int) Math.Floor(a.Location.X / index.CellSize)}_{(int) Math.Floor(a.Location.Y / index.CellSize)}";
+            var at = Placed(a);
+            var cell = $"{(int) Math.Floor(at.X / index.CellSize)}_{(int) Math.Floor(at.Y / index.CellSize)}";
             if (reason != null)
             {
                 index.Skipped[reason] = index.Skipped.GetValueOrDefault(reason) + 1;
