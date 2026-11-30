@@ -45,7 +45,14 @@ public static class MeshDescriptions
     /// <summary>LOD 0 of the mesh as a raw mesh (one vertex per vertex instance, triangles grouped by slot), or null when
     /// its mesh description can't be read.</summary>
     public static RawSkinnedMesh? Read(UStaticMesh mesh) =>
-        Elements(mesh, "StaticMeshDescriptionBulkData") is { } elements ? Build(elements, Slots(mesh)) : null;
+        Elements(mesh, "StaticMeshDescriptionBulkData") is { } elements ? Build(elements, Slots(mesh), NormalSettings(mesh)) : null;
+
+    /// <summary>LOD 0's build settings for normals (its source model's, for static and skeletal meshes alike): recompute
+    /// them (UE's default), and weigh each corner by its triangle's area and angle.</summary>
+    static (bool Recompute, bool Weighted) NormalSettings(global::CUE4Parse.UE4.Assets.Exports.UObject mesh) =>
+        mesh.GetOrDefault<FStructFallback[]>("SourceModels") is [var lod0, ..] && lod0.TryGetValue(out FStructFallback settings, "BuildSettings")
+            ? (settings.GetOrDefault("bRecomputeNormals", true), settings.GetOrDefault("bComputeWeightedNormals", false))
+            : (true, false);
 
     /// <summary>A skeletal mesh's slots: (imported slot name, else slot name; material path).</summary>
     public static List<(string Name, string Path)> Slots(USkeletalMesh mesh) =>
@@ -61,7 +68,7 @@ public static class MeshDescriptions
         // the bones' element type is saved as "BonesElementName"
         if (Elements(mesh, "MeshDescriptionBulkData") is not { } elements
             || elements.FirstOrDefault(e => e.Key.StartsWith("Bones", StringComparison.OrdinalIgnoreCase)).Value is not { } boneTypes) return null;
-        var raw = Build(elements, Slots(mesh));
+        var raw = Build(elements, Slots(mesh), NormalSettings(mesh));
         var bones = boneTypes[0];
         var names = bones.Attributes["Name"].Names[0];
         var parents = bones.Attributes["ParentIndex"].Channels[0];
@@ -233,7 +240,7 @@ public static class MeshDescriptions
         return Enumerable.Range(0, count).Select(_ => unique[size == 0 ? r.U8() : size == 1 ? r.U16() : (int) r.U32()]).ToArray();
     }
 
-    static RawSkinnedMesh Build(Dictionary<string, List<Container>> m, List<(string Name, string Path)> slots)
+    static RawSkinnedMesh Build(Dictionary<string, List<Container>> m, List<(string Name, string Path)> slots, (bool Recompute, bool Weighted) normals)
     {
         var vertices = m["Vertices"][0];
         var instances = m["VertexInstances"][0];
@@ -308,13 +315,15 @@ public static class MeshDescriptions
                 for (var k = 0; k < 3; k++) indices.Add(index[BitConverter.ToInt32(corners, (t * 3 + k) * 4)]);
         }
         raw.Indices = indices.ToArray();
-        if (normal == null || normal.All(b => b == 0)) ComputeNormals(raw, m["Edges"][0], triangles, corners, vertexOf, index);
+        if (normals.Recompute || normal == null || normal.All(b => b == 0))
+            ComputeNormals(raw, m["Edges"][0], triangles, corners, vertexOf, index, normals.Weighted);
         return raw;
     }
 
-    // A mesh built with "recompute normals" keeps none: as the build does, each corner gets the angle-weighted normals of the
-    // triangles around its vertex that it reaches without crossing a hard edge.
-    static void ComputeNormals(RawSkinnedMesh raw, Container edges, Container triangles, byte[] corners, byte[] vertexOf, int[] index)
+    // "Recompute normals" (the build's default) drops the imported ones: as the build does (ComputeTangentsAndNormals),
+    // each corner gets the normals of the triangles around its vertex that it reaches without crossing a hard edge,
+    // weighted by area times corner angle when the mesh asks for weighted normals, else equally.
+    static void ComputeNormals(RawSkinnedMesh raw, Container edges, Container triangles, byte[] corners, byte[] vertexOf, int[] index, bool weighted)
     {
         var hard = new HashSet<(int, int)>();
         if (edges.Attributes.TryGetValue("IsHard", out var isHard) && edges.Attributes.TryGetValue("VertexIndex", out var ends))
@@ -327,8 +336,8 @@ public static class MeshDescriptions
         System.Numerics.Vector3 P(int instance) => new(raw.Positions[index[instance] * 3], raw.Positions[index[instance] * 3 + 1], raw.Positions[index[instance] * 3 + 2]);
         int VertexOf(int instance) => BitConverter.ToInt32(vertexOf, instance * 4);
 
-        // per triangle: its corners' instances, positions' vertices, face normal and corner angles
-        var faces = new List<(int[] Instances, int[] Vertices, System.Numerics.Vector3 Normal, float[] Angles)>();
+        // per triangle: its corners' instances, positions' vertices, face normal and corner weights
+        var faces = new List<(int[] Instances, int[] Vertices, System.Numerics.Vector3 Normal, float[] Weights)>();
         var around = new Dictionary<int, List<(int Face, int Corner)>>();
         for (var t = 0; t < triangles.Slots; t++)
         {
@@ -337,17 +346,18 @@ public static class MeshDescriptions
             var verts = inst.Select(VertexOf).ToArray();
             var p = inst.Select(P).ToArray();
             var n = System.Numerics.Vector3.Cross(p[2] - p[0], p[1] - p[0]);
+            var area = n.Length() / 2;
             if (n.LengthSquared() > 0) n = System.Numerics.Vector3.Normalize(n);
-            var angles = new float[3];
+            var weights = new float[3];
             for (var k = 0; k < 3; k++)
             {
                 var a = p[(k + 1) % 3] - p[k];
                 var b = p[(k + 2) % 3] - p[k];
-                angles[k] = a.LengthSquared() > 0 && b.LengthSquared() > 0
-                    ? MathF.Acos(Math.Clamp(System.Numerics.Vector3.Dot(System.Numerics.Vector3.Normalize(a), System.Numerics.Vector3.Normalize(b)), -1, 1)) : 0;
+                weights[k] = !weighted ? 1 : a.LengthSquared() > 0 && b.LengthSquared() > 0
+                    ? area * MathF.Acos(Math.Clamp(System.Numerics.Vector3.Dot(System.Numerics.Vector3.Normalize(a), System.Numerics.Vector3.Normalize(b)), -1, 1)) : 0;
             }
             var face = faces.Count;
-            faces.Add((inst, verts, n, angles));
+            faces.Add((inst, verts, n, weights));
             for (var k = 0; k < 3; k++)
             {
                 if (!around.TryGetValue(verts[k], out var list)) around[verts[k]] = list = [];
@@ -373,7 +383,7 @@ public static class MeshDescriptions
             for (var i = 0; i < list.Count; i++)
             {
                 var (face, corner) = list[i];
-                sums[Find(i)] = sums.GetValueOrDefault(Find(i)) + faces[face].Normal * faces[face].Angles[corner];
+                sums[Find(i)] = sums.GetValueOrDefault(Find(i)) + faces[face].Normal * faces[face].Weights[corner];
             }
             for (var i = 0; i < list.Count; i++)
             {
