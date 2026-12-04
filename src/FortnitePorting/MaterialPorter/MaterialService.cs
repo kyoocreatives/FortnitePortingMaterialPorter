@@ -87,6 +87,7 @@ public sealed class MaterialService
     readonly string cache;
     readonly SemaphoreSlim gate = new(1, 1);   // CUE4Parse loads one at a time
     readonly Dictionary<string, object> memo = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, JObject> mainExports = new();
 
     static readonly JsonSerializerSettings Ser = new() { ReferenceLoopHandling = ReferenceLoopHandling.Ignore };
 
@@ -94,6 +95,7 @@ public sealed class MaterialService
     {
         this.game = game;
         cache = Directory.CreateDirectory(System.IO.Path.Combine(GameContext.DataDir, "cache")).FullName;
+        FortnitePorting.Exporting.MaterialPorter.IdleTrim.Trimming += mainExports.Clear;
     }
 
     string Dir(string sub) => Directory.CreateDirectory(System.IO.Path.Combine(cache, game.BuildVersion, sub)).FullName;
@@ -194,14 +196,21 @@ public sealed class MaterialService
         finally { gate.Release(); }
     }
 
-    // A package's main export (the one named after it), as JSON.
+    // A package's main export (the one named after it), as JSON. Game packages' are kept until the export caches drop:
+    // a master's JSON loads every package it references, again for each instance of it otherwise.
     async Task<JObject> MainExportAsync(string path)
     {
         var key = ResolveKey(path, ".uasset") ?? throw new FileNotFoundException("No package for " + path);
+        var memoKey = game.BuildVersion + "|" + key;
+        if (mainExports.TryGetValue(memoKey, out var kept)) return (JObject) kept.DeepClone();
         var pkg = await game.Provider.LoadPackageAsync(key);
         var name = System.IO.Path.GetFileNameWithoutExtension(key);
         var obj = pkg.GetExports().FirstOrDefault(e => e.Name == name) ?? pkg.GetExports().First();
-        return JObject.Parse(JsonConvert.SerializeObject(obj, Ser));
+        var json = JObject.Parse(JsonConvert.SerializeObject(obj, Ser));
+        // a loose package (a UEFN project) can change under the app
+        if (!(game.Provider.Files.TryGetValue(key, out var file) && file is global::CUE4Parse.FileProvider.Objects.OsGameFile))
+            mainExports[memoKey] = (JObject) json.DeepClone();
+        return json;
     }
 
     // ------------------------------------------------------------ graphs

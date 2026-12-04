@@ -36,10 +36,12 @@ public static class IdleTrim
     /// <summary>Raised when a batch of exports starts and a few minutes after the last one: drop what was kept for exports.</summary>
     public static event Action? Trimming;
 
-    /// <summary>Some other work for Blender: the trim waits until it has been quiet for a while.</summary>
+    /// <summary>Some other work for Blender: the trim waits until it has been quiet for a while, and caches it filled
+    /// drop a few minutes after.</summary>
     public static void Touch()
     {
         if (Volatile.Read(ref _pending) == 1) Timer.Change(Quiet, Timeout.InfiniteTimeSpan);
+        CacheTimer.Change(KeepCaches, Timeout.InfiniteTimeSpan);
     }
 
     sealed class Running : IDisposable
