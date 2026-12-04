@@ -63,11 +63,11 @@ public partial class ExportContext
             using var convertedMesh = SkeletalDto(mesh, exportOptions);     // MP
             if (convertedMesh.LODs.Count <= 0) return null;
 
-            var files = CreateMeshFormat().BuildSkeletalMesh(mesh.Name, mesh.GetPathName(), exportOptions, convertedMesh);
             var exportPart = new T
             {
                 Name = mesh.Name,
-                Path = ExportMeshFiles(mesh, files),
+                Path = MPExportMesh(mesh, convertedMesh.LODs.Any(l => l.IsNanite),
+                    () => CreateMeshFormat().BuildSkeletalMesh(mesh.Name, mesh.GetPathName(), exportOptions, convertedMesh)),     // MP: built only when written
                 NumLods = LodCount(convertedMesh)
             };
             MPTrace.Mesh(mesh, mpStarted);     // MP
@@ -101,11 +101,12 @@ public partial class ExportContext
             using var convertedMesh = new StaticMeshDto(mesh, FileExportOptions);
             if (convertedMesh.LODs.Count <= 0) return null;
 
-            var files = CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh);
             var exportPart = new T
             {
                 Name = mesh.Name,
-                Path = ExportMeshFiles(mesh, files, embeddedAsset: mesh.Owner?.Name.SubstringAfterLast("/") != mesh.Name),
+                Path = MPExportMesh(mesh, convertedMesh.LODs.Any(l => l.IsNanite),
+                    () => CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh),
+                    embeddedAsset: mesh.Owner?.Name.SubstringAfterLast("/") != mesh.Name),     // MP: built only when written
                 NumLods = LodCount(convertedMesh)
             };
             MPTrace.Mesh(mesh, mpStarted);     // MP
@@ -229,11 +230,12 @@ public partial class ExportContext
             using var convertedMesh = new StaticMeshDto(mesh, FileExportOptions);
             if (convertedMesh.LODs.Count <= 0) return null;
 
-            var files = CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh);
             var exportPart = new T
             {
                 Name = mesh.Name,
-                Path = ExportMeshFiles(mesh, files, embeddedAsset: true),
+                Path = MPExportMesh(mesh, convertedMesh.LODs.Any(l => l.IsNanite),
+                    () => CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh),
+                    embeddedAsset: true),     // MP: built only when written
                 NumLods = LodCount(convertedMesh)
             };
             MPTrace.Mesh(mesh, mpStarted);     // MP
