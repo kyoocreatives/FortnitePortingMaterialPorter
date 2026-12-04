@@ -30,7 +30,7 @@ public partial class HybridFileProvider
         : await base.LoadPackageAsync(file);
 
     // Game packages while exports run: every import resolution reloads the imported package's header and every material
-    // instance its parents, so a map export read the same masters thousands of times. Dropped when exports stop.
+    // instance its parents, so a map export read the same masters thousands of times. One batch of exports only (IdleTrim).
     const long ExportCacheBytes = 1L << 30;
     readonly ConcurrentDictionary<string, Lazy<IPackage>> _exported = new(StringComparer.OrdinalIgnoreCase);
     long _exportedBytes;
@@ -45,7 +45,12 @@ public partial class HybridFileProvider
         }
         var entry = _exported.GetOrAdd(file.Path, _ =>
         {
-            if (Interlocked.Add(ref _exportedBytes, file.Size) > ExportCacheBytes) DropExported();
+            FortnitePorting.Exporting.MaterialPorter.ExportPerf.Count("package cache: miss");
+            if (Interlocked.Add(ref _exportedBytes, file.Size) > ExportCacheBytes)
+            {
+                FortnitePorting.Exporting.MaterialPorter.ExportPerf.Count("package cache: full, dropped");
+                DropExported();
+            }
             return new Lazy<IPackage>(load, LazyThreadSafetyMode.ExecutionAndPublication);
         });
         try

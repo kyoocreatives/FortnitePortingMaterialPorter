@@ -25,6 +25,9 @@ public static class ExportPerf
 
     public static Scope Stage(string stage) => new(stage);
 
+    /// <summary>A count with no time (cache hits, misses).</summary>
+    public static void Count(string what) => System.Threading.Interlocked.Increment(ref Stages.GetOrAdd(what, _ => new long[2])[1]);
+
     /// <summary>Stage -> (seconds summed over threads, count); `reset` starts the next measure from zero.</summary>
     public static object Snapshot(bool reset)
     {
