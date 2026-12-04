@@ -1,6 +1,6 @@
 """Bridge import: for scenes the UE render bridge draws, where UE rebuilds the exact
 materials and runs the effects, cloth and sky. Each slot gets a flat preview material carrying what the bridge needs to find
-the game's material; Blender-only work (graph translation, textures, effect replay, cloth, RigLogic face drivers, sky) is
+the game's material; Blender-only work (graph translation, textures, effect replay, cloth, sky) is
 skipped. Off (the default): the full import, as Cycles, Eevee, baking and imports without UE need."""
 import json
 
@@ -10,6 +10,8 @@ OPTION = "BridgeImport"
 KEY_BRIDGE = "mp_bridge"    # 1 on a preview made by a Bridge import (no Blender graph)
 KEY_MASTER = "mp_master"    # the instance chain's root material (game path)
 KEY_PARAMS = "mp_params"    # values this slot sets over the instance's own (JSON: scalars, vectors, textures, switches)
+KEY_FUR = "mp_fur"          # 1 on a shell fur node group and shell material; UE draws fur its own way
+KEY_FUR_MODIFIER = "mp_fur_modifier"    # on a mesh with shells: its shell modifier's name (the shells are not objects)
 
 # vector parameters read as the preview's colour, by name; first match wins
 _COLOUR_WORDS = ("basecolor", "base color", "base_color", "diffuse", "albedo", "colour", "color", "tint")
@@ -79,3 +81,12 @@ def material_values(mat):
     scalars = {k: v for k, v in (overlay.get("scalars") or {}).items() if k != "baseBrightness"}
     return {"Textures": overlay.get("textures") or {}, "Scalars": scalars,
             "Vectors": overlay.get("vectors") or {}, "Switches": overlay.get("switches") or {}}
+
+
+def mark_fur(obj, mod, shell_materials):
+    """Tag shell fur so the bridge can drop it: it lives in a modifier on the mesh, not in objects of its own."""
+    obj[KEY_FUR_MODIFIER] = mod.name
+    if mod.node_group is not None:
+        mod.node_group[KEY_FUR] = 1
+    for mat in shell_materials:
+        mat[KEY_FUR] = 1
