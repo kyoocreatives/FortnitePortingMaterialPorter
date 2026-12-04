@@ -99,13 +99,14 @@ class ExactChoice:
             self.ctx.partial_vertex_crunch_materials[existing] = json.loads(hide)
 
     def use_exact(self, material):
-        # time of day gets its sky and clouds later, once the day is known (material_porter.sky)
+        # time of day gets its sky and clouds later, once the day is known (material_porter.sky); on a Bridge
+        # import they get their previews now: UE rebuilds the clouds' and the dome's game materials
         from .hook import exact_available
         if self.prefer_fp:
             material["MPPreferFP"] = True
             self._outcome("FP shader, preferred")
         return (self.bridge or exact_available(self.ctx)) and not self.prefer_fp \
-            and getattr(self.ctx, "type", None) != EExportType.TIME_OF_DAY
+            and (self.bridge or getattr(self.ctx, "type", None) != EExportType.TIME_OF_DAY)
 
     def build(self, material, material_data, meta, override_parameters, material_slot, as_material_data,
               switches, scalars, material_hash, hash_key, material_name, material_hash_cache, material_name_cache):
