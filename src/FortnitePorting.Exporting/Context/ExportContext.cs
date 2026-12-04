@@ -157,12 +157,14 @@ public partial class ExportContext
                 if (FileExportOptions.ExportMorphTargets)
                     skeletalMesh.PopulateMorphTargetVerticesData();
 
+                using var perf = MaterialPorter.ExportPerf.Stage("skeletal mesh convert+write");     // MP
                 using var dto = new SkeletalMeshDto(skeletalMesh, FileExportOptions);
                 WriteExportFiles(path, CreateMeshFormat().BuildSkeletalMesh(skeletalMesh.Name, skeletalMesh.GetPathName(), FileExportOptions, dto));
                 break;
             }
             case UStaticMesh staticMesh:
             {
+                using var perf = MaterialPorter.ExportPerf.Stage("static mesh convert+write");     // MP
                 using var dto = new StaticMeshDto(staticMesh, FileExportOptions);
                 WriteExportFiles(path, CreateMeshFormat().BuildStaticMesh(staticMesh.Name, staticMesh.GetPathName(), FileExportOptions, dto));
                 break;
@@ -221,8 +223,10 @@ public partial class ExportContext
             case UTexture texture:
             {
                 // MP: a size cap picks the texture's own smaller mip
-                var textureBitmap = TextureCap > 0 && texture is not UTextureCube
-                    ? texture.Decode(TextureCap, FileExportOptions) : texture.Decode(FileExportOptions);
+                CTexture? textureBitmap;
+                using (MaterialPorter.ExportPerf.Stage("texture decode"))     // MP
+                    textureBitmap = TextureCap > 0 && texture is not UTextureCube
+                        ? texture.Decode(TextureCap, FileExportOptions) : texture.Decode(FileExportOptions);
                 if (texture is UTextureCube)
                 {
                     textureBitmap = textureBitmap?.ToPanorama();
@@ -259,6 +263,7 @@ public partial class ExportContext
             }
             case ALandscapeProxy landscapeProxy:
             {
+                using var perf = MaterialPorter.ExportPerf.Stage("landscape convert+write");     // MP
                 using var dto = new LandscapeMeshDto(landscapeProxy, FileExportOptions, ELandscapeFlags.Mesh);
                 WriteExportFiles(path, CreateMeshFormat().BuildStaticMesh(landscapeProxy.Name, landscapeProxy.GetPathName(), FileExportOptions, dto));
                 break;
@@ -318,9 +323,12 @@ public partial class ExportContext
     }
 
     private string ExportMeshFiles(UObject asset, IReadOnlyList<ExportFile> files, bool embeddedAsset = false)
+        => ExportMeshFiles(asset, files.Any(file => file.NameSuffix == "_Nanite"), () => files, embeddedAsset);     // MP
+
+    // MP: the files are built only when they are written (hasNaniteFile known beforehand)
+    private string ExportMeshFiles(UObject asset, bool hasNaniteFile, Func<IReadOnlyList<ExportFile>> build, bool embeddedAsset = false)
     {
         var path = GetExportPath(asset, MeshExtension(Meta.Settings.MeshFormat), embeddedAsset, excludeGamePath: Meta.CustomPath is not null);
-        var hasNaniteFile = files.Any(file => file.NameSuffix == "_Nanite");
         var nanitePath = hasNaniteFile ? ApplyNameSuffix(path, "_Nanite") : null;
         if (MPWaitForWriter(path, false)) return PluginObjectPath(asset, embeddedAsset, hasNaniteFile);     // MP: another export is writing it
         var shouldExport = !File.Exists(path) || IsOutdatedUEFormat(path)
@@ -328,6 +336,7 @@ public partial class ExportContext
 
         if (shouldExport)
         {
+            var files = build();     // MP
             var exportTask = new Task(() =>
             {
                 try
@@ -453,8 +462,12 @@ public partial class ExportContext
 
     private void ExportBitmap(CTexture? bitmap, string path)
     {
+        byte[]? encoded;
+        using (MaterialPorter.ExportPerf.Stage("texture encode"))     // MP
+            encoded = bitmap?.Encode(FileExportOptions, out _);
+        using var write = MaterialPorter.ExportPerf.Stage("texture write");     // MP
         using var fileStream = File.OpenWrite(path);
-        fileStream.Write(bitmap?.Encode(FileExportOptions, out _));
+        fileStream.Write(encoded);
     }
     
     public string GetExportPath(UObject obj, string ext, bool embeddedAsset = false, bool excludeGamePath = false)

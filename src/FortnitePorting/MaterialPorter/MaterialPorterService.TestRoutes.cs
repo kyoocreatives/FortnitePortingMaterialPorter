@@ -71,6 +71,7 @@ public partial class MaterialPorterService
     private async Task<object?> TestRouteAsync(string route, NameValueCollection query)
     {
         if (OwnerRoutes != null && await OwnerRoutes(route, query) is { } owned) return owned;
+        if (route == "fork-perf") return ExportPerf.Snapshot(query["reset"] == "1");
         if (route == "fork-restart")
         {
             Avalonia.Threading.Dispatcher.UIThread.Post(() => AppServices.App.Restart());

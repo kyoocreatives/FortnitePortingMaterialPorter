@@ -19,11 +19,51 @@ public partial class HybridFileProvider
     long _looseBytes;
 
     public override IPackage LoadPackage(GameFile file) =>
-        file is OsGameFile os ? Loose(os, () => base.LoadPackage(file)) : base.LoadPackage(file);
+        file is OsGameFile os ? Loose(os, () => base.LoadPackage(file))
+        : FortnitePorting.Exporting.MaterialPorter.IdleTrim.IsExporting ? Exported(file, () => base.LoadPackage(file))
+        : base.LoadPackage(file);
 
     // (the loose read is synchronous: blocking on base.LoadPackageAsync deadlocks when called from the UI thread)
     public override async Task<IPackage> LoadPackageAsync(GameFile file) =>
-        file is OsGameFile os ? Loose(os, () => base.LoadPackage(file)) : await base.LoadPackageAsync(file);
+        file is OsGameFile os ? Loose(os, () => base.LoadPackage(file))
+        : FortnitePorting.Exporting.MaterialPorter.IdleTrim.IsExporting ? Exported(file, () => base.LoadPackage(file))
+        : await base.LoadPackageAsync(file);
+
+    // Game packages while exports run: every import resolution reloads the imported package's header and every material
+    // instance its parents, so a map export read the same masters thousands of times. Dropped when exports stop.
+    const long ExportCacheBytes = 1L << 30;
+    readonly ConcurrentDictionary<string, Lazy<IPackage>> _exported = new(StringComparer.OrdinalIgnoreCase);
+    long _exportedBytes;
+    bool _trimHooked;
+
+    IPackage Exported(GameFile file, Func<IPackage> load)
+    {
+        if (!_trimHooked)
+        {
+            _trimHooked = true;
+            FortnitePorting.Exporting.MaterialPorter.IdleTrim.Trimming += DropExported;
+        }
+        var entry = _exported.GetOrAdd(file.Path, _ =>
+        {
+            if (Interlocked.Add(ref _exportedBytes, file.Size) > ExportCacheBytes) DropExported();
+            return new Lazy<IPackage>(load, LazyThreadSafetyMode.ExecutionAndPublication);
+        });
+        try
+        {
+            return entry.Value;
+        }
+        catch
+        {
+            _exported.TryRemove(new(file.Path, entry));     // a failed read isn't kept
+            throw;
+        }
+    }
+
+    void DropExported()
+    {
+        _exported.Clear();
+        Interlocked.Exchange(ref _exportedBytes, 0);
+    }
 
     IPackage Loose(OsGameFile file, Func<IPackage> load)
     {

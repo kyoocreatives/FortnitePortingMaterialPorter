@@ -27,6 +27,12 @@ public static class IdleTrim
         return new Running();
     }
 
+    /// <summary>Exports running now: a cache kept only while exports run reads this.</summary>
+    public static bool IsExporting => Volatile.Read(ref _exporting) > 0;
+
+    /// <summary>Raised when exports stopped and memory is given back: drop what was kept for them.</summary>
+    public static event Action? Trimming;
+
     /// <summary>Some other work for Blender: the trim waits until it has been quiet for a while.</summary>
     public static void Touch()
     {
@@ -50,6 +56,7 @@ public static class IdleTrim
     {
         if (Volatile.Read(ref _exporting) > 0) return;     // its end starts the wait again
         if (Interlocked.Exchange(ref _pending, 0) == 0) return;
+        Trimming?.Invoke();
         var before = PrivateBytes();
         var watch = Stopwatch.StartNew();
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;

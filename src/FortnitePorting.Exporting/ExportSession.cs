@@ -30,12 +30,14 @@ public class ExportSession
     {
         using var running = MaterialPorter.IdleTrim.Exporting();     // MP: memory is given back once exports stop
         var list = new List<BaseExport>();
+        using (MaterialPorter.ExportPerf.Stage("session: read assets (files written meanwhile)"))     // MP
         foreach (var export in exports)
         {
             list.Add(export);
             if (Meta.CancellationToken.IsCancellationRequested) break;
         }
 
+        using (MaterialPorter.ExportPerf.Stage("session: wait for file writes"))     // MP
         foreach (var export in list)
             await export.WaitForExports();
 
