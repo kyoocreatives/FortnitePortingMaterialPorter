@@ -2,6 +2,7 @@
 material_porter.status, the area redrawn during the blocking import), the app's lines while it exports (its
 "status-log" route, polled), and the editor's own steps. The status bar shows the latest; the log drawer all of them."""
 import re
+import threading
 import time
 from collections import deque
 
@@ -81,7 +82,7 @@ def text():
 # ------------------------------------------------------------------ the plugin's lines, live
 
 def _heard(line, state):
-    """material_porter.status's listener: called on the main thread while the plugin imports."""
+    """material_porter.status's listener, called on the posting thread: FP's socket server logs from its own."""
     if state == "begin":
         LOG["importing"] = True
     if line:
@@ -90,8 +91,8 @@ def _heard(line, state):
         write(line, level_of(line), "blender")
     if state == "end":
         LOG["importing"] = False
-    if LOG["importing"] or state:
-        redraw_now()
+    if (LOG["importing"] or state) and threading.current_thread() is threading.main_thread():
+        redraw_now()        # a bpy.ops call off the main thread crashed Blender mid-import
 
 
 def redraw_now():
