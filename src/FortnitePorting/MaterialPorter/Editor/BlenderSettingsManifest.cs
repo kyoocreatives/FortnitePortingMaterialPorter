@@ -46,6 +46,7 @@ public static class BlenderSettingsManifest
         new("Material", "MaterialImportMethod", "Method", "The way standalone materials should be imported."),
         new("Material", "PreferFPShaders", "Prefer FP Shaders for Characters", "Outfits, back blings, pickaxes, gliders, pets, kicks and sidekicks use FP's prebuilt shaders where FP has one for a material; the others keep the exact material rebuilt from its Unreal graph."),
         new("Material", "RimLight", "Rim Light", "Keeps the rim light Fortnite's character materials add at the edges of a silhouette (their baseBrightness). Off: baseBrightness is 0 on exact materials."),
+        new("Material", "BridgeImport", "Bridge Import", "For scenes the UE render bridge draws: each material is a flat preview carrying its game path and values, and textures, effect replays, cloth, MetaHuman face drivers and the sky aren't built in Blender. Convert to Exact Materials builds the real ones later."),
         new("Material", "SubsurfaceIntensity", "Skin Subsurface", "How much light scatters under skin, where the game's material scatters (x its amount).", 0, 1),
         new("Material", "BaseSubsurface", "Base Subsurface", "Light scattering over the whole of a cosmetic, clothes included, for a softer look. 0: only where the game scatters.", 0, 1),
         new("Material", "SubsurfaceScale", "Scatter Distance", "How far light scatters, x the game's distance (1: the game's).", 0, 10),

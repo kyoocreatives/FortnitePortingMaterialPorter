@@ -46,9 +46,10 @@ def is_outline_shell(material_data):
 
 class ExactChoice:
     """One slot's choice. A material built under different settings (prefer FP, Rim Light, subsurface, landscape layers,
-    texture cap) isn't reused."""
+    texture cap, Bridge import) isn't reused."""
 
     def __init__(self, ctx, material_data, material_slot, as_material_data):
+        from .bridge_import import on as bridge_on
         from .hook import cosmetic_material, exact_available, subsurface as subsurface_of, texture_cap
         from .landscape_layers import key as layers_key
         self.ctx = ctx
@@ -57,7 +58,10 @@ class ExactChoice:
         if self.record is not None:
             self.record["name"] = material_data.get("Name")
         self.hidden = bool(material_data.get("MPHidden"))
-        self.prefer_fp = bool(ctx.options.get("PreferFPShaders") and ctx.type in FP_SHADER_TYPES and has_fp_shader(material_data))
+        # a Bridge import's previews stand for the game's material in UE, never FP's shader
+        self.bridge = bridge_on(ctx)
+        self.prefer_fp = bool(ctx.options.get("PreferFPShaders") and ctx.type in FP_SHADER_TYPES and has_fp_shader(material_data)) \
+            and not self.bridge
         if is_outline_shell(material_data) and exact_available(ctx) and not self.prefer_fp:
             # the game's own outline shell is built, its World Position Offset pushing it out, rather than hidden
             material_data.update(MPMoves=True, MPOutline=True)
@@ -79,7 +83,8 @@ class ExactChoice:
                 and bool(existing.get("MPRimLight", self.rim_light)) == self.rim_light
                 and existing.get("MPSubsurface", self.subsurface) == self.subsurface
                 and existing.get("MPLandscapeLayers") == self.landscape
-                and existing.get("MPTextureCap", 0) == self.texture_cap)
+                and existing.get("MPTextureCap", 0) == self.texture_cap
+                and bool(existing.get("MPBridge")) == self.bridge)
 
     def reused(self, material_slot, existing, material_data):
         """A reused material still needs this mesh's UV maps, outline and hidden elements."""
@@ -99,7 +104,8 @@ class ExactChoice:
         if self.prefer_fp:
             material["MPPreferFP"] = True
             self._outcome("FP shader, preferred")
-        return exact_available(self.ctx) and not self.prefer_fp and getattr(self.ctx, "type", None) != EExportType.TIME_OF_DAY
+        return (self.bridge or exact_available(self.ctx)) and not self.prefer_fp \
+            and getattr(self.ctx, "type", None) != EExportType.TIME_OF_DAY
 
     def build(self, material, material_data, meta, override_parameters, material_slot, as_material_data,
               switches, scalars, material_hash, hash_key, material_name, material_hash_cache, material_name_cache):
@@ -109,7 +115,7 @@ class ExactChoice:
                             None if as_material_data else material_slot.id_data)
         if not exact:
             return False
-        self._outcome("exact")
+        self._outcome("bridge preview" if self.bridge else "exact")
         # outline is FP's: a Solidify shell drawn with M_FP_Outline
         if is_toon(material_data):
             self.ctx.add_toon_outline = True
@@ -117,6 +123,10 @@ class ExactChoice:
         exact["MPRimLight"] = self.rim_light
         exact["MPSubsurface"] = self.subsurface
         exact["MPTextureCap"] = self.texture_cap
+        if self.bridge:
+            exact["MPBridge"] = True
+        elif "MPBridge" in exact:
+            del exact["MPBridge"]
         exact["OriginalName"] = material_data.get("Name")
         if self.landscape is not None:
             exact["MPLandscapeLayers"] = self.landscape

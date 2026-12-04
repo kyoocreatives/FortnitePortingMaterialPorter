@@ -1,5 +1,6 @@
 """Convert FP-imported materials to the fork's exact materials.
 
+A Bridge import's preview (material_porter.bridge_import) keeps its game path and values: it becomes exact as is.
 An FP material keeps only its asset name ("OriginalName"). The app bridge finds assets by that
 name (find-materials) and material_porter.hook.build_exact builds the exact material, which
 takes over the FP material's slots. If two assets share the name, the one whose textures the
@@ -11,7 +12,7 @@ import types
 
 import bpy
 
-from ..material_porter import build, effects, hook
+from ..material_porter import bridge_import, build, effects, hook
 from ..material_porter.app_client import AppClient, AppError
 from . import menus
 
@@ -141,7 +142,7 @@ class FPMP_OT_ConvertExact(bpy.types.Operator):
         for obj in objects:
             for i, slot in enumerate(getattr(obj, "material_slots", [])):
                 mat = slot.material
-                if mat is None or build.KEY_PATH in mat or not _from_fp(mat):
+                if mat is None or (build.KEY_PATH in mat and not mat.get(bridge_import.KEY_BRIDGE)) or not _from_fp(mat):
                     continue
                 slots.setdefault(mat, []).append((obj, i))
         if not slots:
@@ -149,7 +150,7 @@ class FPMP_OT_ConvertExact(bpy.types.Operator):
             return {'CANCELLED'}
 
         app = AppClient(hook.URL)
-        names = sorted({_asset_name(m) for m in slots})
+        names = sorted({_asset_name(m) for m in slots if not m.get(bridge_import.KEY_BRIDGE)})
         found = {}
         try:
             for k in range(0, len(names), CHUNK):
@@ -167,11 +168,15 @@ class FPMP_OT_ConvertExact(bpy.types.Operator):
         for n, (mat, users) in enumerate(slots.items()):
             wm.progress_update(n)
             name = _asset_name(mat)
-            paths = found.get(name) or []
-            if not paths:
-                missing.append(name)
-                continue
-            exact = hook.build_exact(job, {"Path": _pick(app, mat, paths), "Name": name}, obj=users[0][0])
+            if mat.get(bridge_import.KEY_BRIDGE):
+                data = {"Path": mat[build.KEY_PATH], "Name": name, "MPValues": bridge_import.material_values(mat)}
+            else:
+                paths = found.get(name) or []
+                if not paths:
+                    missing.append(name)
+                    continue
+                data = {"Path": _pick(app, mat, paths), "Name": name}
+            exact = hook.build_exact(job, data, obj=users[0][0])
             if exact is None:
                 failed.append(name)
                 continue

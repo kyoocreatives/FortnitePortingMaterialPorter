@@ -13,6 +13,8 @@ public class ExportSettings
     public int MapTextureSize { get; set; } = 1024;
     /// <summary>MP: on maps and prefabs, each texture only as large as the objects using it need (up to MapTextureSize).</summary>
     public bool MapTextureSizeByObject { get; set; } = true;
+    /// <summary>MP: for scenes the UE render bridge draws: Blender makes light previews and reads no material textures.</summary>
+    public bool BridgeImport { get; set; }
     /// <summary>MP: every Nth line of a landscape's grid imported (1: all).</summary>
     public int LandscapeDetail { get; set; } = 1;
     /// <summary>MP: the cap an export of this type uses.</summary>

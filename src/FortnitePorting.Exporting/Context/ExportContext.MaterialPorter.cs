@@ -51,12 +51,22 @@ public partial class ExportContext
     /// <summary>The largest textures are exported at for this export's type (0: full size).</summary>
     public int TextureCap;
 
+    /// <summary>A Bridge import's materials are previews: their textures' files go unread (a texture export still writes).</summary>
+    bool _mpNoMaterialTextures;
+
+    public void MaterialPorterBegin(ExportSettings settings, EExportType type)
+    {
+        TextureCap = settings.TextureCapFor(type);
+        _mpNoMaterialTextures = settings.BridgeImport && type != EExportType.Texture;
+    }
+
     private readonly HashSet<string> _mpTexturesQueued = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether a texture's file needs writing: missing, or smaller than the mip this export's cap picks
     /// (FP compared against the full mip, so every capped texture was encoded again). Once per path per export.</summary>
     private bool MaterialPorterTextureNeedsExport(UTexture texture, string path)
     {
+        if (_mpNoMaterialTextures) return false;
         lock (_mpTexturesQueued)
             if (_mpTexturesQueued.Contains(path)) return false;
         bool needed;

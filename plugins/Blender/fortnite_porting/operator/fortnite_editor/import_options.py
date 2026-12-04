@@ -1,4 +1,4 @@
-"""Import options: LOD, rig, texture size, FP shaders and materials for the editor's imports only, over the Export
+"""Import options: LOD, rig, texture size, FP shaders, materials and Bridge import for the editor's imports only, over the Export
 Options (which stay as they are). The engine applies them to a copy of the Blender export settings for each export
 (settings=Name:Value;... on browse-export, files-export, maps-export).
 They stay set until Reset, never saved: imports come in runs (a set of props at LOD 1), and the Import button names
@@ -15,8 +15,9 @@ OPTIONS = (
     ("MaxTextureSize", lambda v: "Full Textures" if v == "Full" else "Textures %s" % v.removeprefix("Size")),
     ("PreferFPShaders", lambda v: "FP Shaders" if v else "Exact Shaders"),
     ("ExportMaterials", lambda v: "Materials" if v else "No Materials"),
+    ("BridgeImport", lambda v: "Bridge" if v else "Full Import"),
 )
-MAP_OPTIONS = ("TargetLOD", "MaxTextureSize", "ExportMaterials")      # what a map export reads of them
+MAP_OPTIONS = ("TargetLOD", "MaxTextureSize", "ExportMaterials", "BridgeImport")      # what a map export reads of them
 LABELS = {"MaxTextureSize": "Max Texture Size", "PreferFPShaders": "Prefer FP Shaders", "ExportMaterials": "Export Materials"}
 OPENED = ["assets"]     # where the popover was opened from: assets, files or map (its rows, its texture setting)
 _cls = None

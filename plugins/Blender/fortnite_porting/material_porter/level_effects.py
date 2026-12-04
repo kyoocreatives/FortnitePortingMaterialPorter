@@ -176,6 +176,15 @@ def import_effects(context, effects_list):
     """Place `effects_list` (the payload's list, may be None) in the import's collection."""
     if not effects_list or getattr(context, "mp_place", None) is not None:      # an effect's own context places nothing
         return
+    from .bridge_import import on as bridge
+    if bridge(context):     # UE plays them: each placement with its system and user parameters, nothing fetched
+        for entry in effects_list:
+            if entry.get("System"):
+                place = _place(context, entry, _name(entry["System"]))
+                for name, value in _user_parameters(entry).items():
+                    place[name] = value
+        hook._log("Effects: %d placed for the UE bridge, not replayed" % len(effects_list))
+        return
     job = hook._session(context)
     t0 = time.perf_counter()
     cache = {}              # system path -> export text, or the AppError it failed with

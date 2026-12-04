@@ -5,6 +5,7 @@ import time
 import bpy
 
 from . import progress
+from .bridge_import import on as bridge
 from ..logger import Log
 from ..processing.enums import EExportType, ERigType
 
@@ -45,8 +46,8 @@ def before_merge(ctx):
             and not ctx.options.get("MergeArmatures"):
         from .build import mark_shared_bounds
         mark_shared_bounds([imported_mesh.get("Mesh") for imported_mesh in ctx.imported_meshes])
-    # cloth maps onto each part's own vertices: after the join their order is gone
-    ctx.mp_cloth = _cloth_parts(ctx)
+    # cloth maps onto each part's own vertices: after the join their order is gone (UE simulates it on a Bridge import)
+    ctx.mp_cloth = [] if bridge(ctx) else _cloth_parts(ctx)
     if ctx.type in [EExportType.OUTFIT, EExportType.FALL_GUYS_OUTFIT, EExportType.LEGO_OUTFIT, EExportType.LEGO_WILDLIFE] \
             and ctx.options.get("MergeArmatures"):
         progress.stage("Merging %d parts" % len(ctx.imported_meshes))
@@ -318,12 +319,13 @@ def after_parts(ctx, rig_type, tasty):
     outlines.apply(ctx, [m.get("Mesh") for m in ctx.imported_meshes])
     settle_effects(ctx)
     _correctives(ctx)
-    try:
-        cloth = _cloth(ctx)
-    except Exception as e:      # the cloth is lost, never the dynamic bones or the import
-        Log.error("[Material Porter] cloth (%s: %s)" % (type(e).__name__, e))
-        cloth = ({}, set())
-    _dynamics(ctx, *cloth)
+    if not bridge(ctx):     # UE runs cloth and dynamic bones on a Bridge import
+        try:
+            cloth = _cloth(ctx)
+        except Exception as e:      # the cloth is lost, never the dynamic bones or the import
+            Log.error("[Material Porter] cloth (%s: %s)" % (type(e).__name__, e))
+            cloth = ({}, set())
+        _dynamics(ctx, *cloth)
 
     if rig_type == tasty:
         for skeleton in {m.get("Skeleton") for m in ctx.imported_meshes if _alive(m.get("Skeleton"))}:
@@ -332,7 +334,7 @@ def after_parts(ctx, rig_type, tasty):
 
     if rig_type == ERigType.OFFICIAL and ctx.type not in RIGGED_APART:
         _official(ctx)
-    if ctx.options.get("FaceBoard", True):     # off: the face bones stay bare, to pose directly
+    if ctx.options.get("FaceBoard", True) and not bridge(ctx):     # off: the face bones stay bare, to pose directly
         _metahuman(ctx)
 
     # a creature, sidekick, sprite, vehicle or LEGO figure armature gets its own rig
@@ -372,7 +374,7 @@ def finish_empty(ctx, mesh, empty_object, imported_children):
     # owner's private overlay module, absent elsewhere)
     from . import effects
     effects.finish(ctx, mesh, empty_object)
-    if mesh.get("MPTimeOfDay"):
+    if mesh.get("MPTimeOfDay") and not bridge(ctx):     # UE draws the sky on a Bridge import
         try:
             from . import sky
         except ImportError:

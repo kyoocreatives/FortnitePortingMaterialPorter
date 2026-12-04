@@ -33,6 +33,7 @@ FIELDS = [
     {"name": "MapTextureSize", "label": "Map Texture Size", "section": "Texture", "type": "enum", "value": "Size1024", "choices": SIZES},
     {"name": "PreferFPShaders", "label": "Prefer FP Shaders", "section": "Material", "type": "bool", "value": False},
     {"name": "ExportMaterials", "label": "Export", "section": "Material", "type": "bool", "value": True},
+    {"name": "BridgeImport", "label": "Bridge Import", "section": "Material", "type": "bool", "value": False},
 ]
 settings_tab.register()
 settings_tab._build(FIELDS)
@@ -54,6 +55,10 @@ label = import_options.import_label("Import 2")
 check("the Import button names them", label == "Import 2  ·  LOD 2, Tasty Rig, Textures 1024, No Materials", label)
 check("a map reads LOD, texture size, materials", import_options.query(wm, "map") ==
       "TargetLOD:2;MaxTextureSize:Size1024;MapTextureSize:Size1024;ExportMaterials:false", import_options.query(wm, "map"))
+o.use_BridgeImport, o.BridgeImport = True, True
+check("Bridge import, on maps too", import_options.query(wm, "map").endswith(";BridgeImport:true")
+      and import_options.import_label("Import").endswith("No Materials, Bridge"), import_options.query(wm, "map"))
+o.use_BridgeImport = False
 check("Export Options untouched", wm.fp_export_settings.TargetLOD == 0 and wm.fp_export_settings.RigType == "Default")
 
 
@@ -139,7 +144,7 @@ finally:
 import_options.OPENED[0] = "assets"
 check("Export Options by section, in the engine's order", settings_tab.sections(FIELDS) == [
     ("Mesh", ["TargetLOD"]), ("Armature", ["RigType"]), ("Texture", ["MaxTextureSize", "MapTextureSize"]),
-    ("Material", ["PreferFPShaders", "ExportMaterials"])], settings_tab.sections(FIELDS))
+    ("Material", ["PreferFPShaders", "ExportMaterials", "BridgeImport"])], settings_tab.sections(FIELDS))
 check("header buttons open it", ub.OPENERS.get("settings") is settings_tab.open_settings)
 check("no legacy Export Options popover", not hasattr(bpy.types, "FP_PT_fortnite_settings"))
 check("no legacy Import Options popover", not hasattr(bpy.types, "FP_PT_fortnite_import_options"))
