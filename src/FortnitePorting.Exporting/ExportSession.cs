@@ -49,7 +49,10 @@ public class ExportSession
     }
 
     public async Task<ExportData> RunAsync(Func<IEnumerable<BaseExport>> exportFunction)
-        => await RunAsync(exportFunction());
+    {
+        using var running = MaterialPorter.IdleTrim.Exporting();     // MP: a list built eagerly reads its assets here
+        return await RunAsync(exportFunction());
+    }
 
     public BaseExport CreateExport(
         string displayName,

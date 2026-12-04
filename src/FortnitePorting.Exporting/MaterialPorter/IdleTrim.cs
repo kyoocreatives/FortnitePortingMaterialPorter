@@ -13,7 +13,9 @@ namespace FortnitePorting.Exporting.MaterialPorter;
 public static class IdleTrim
 {
     static readonly TimeSpan Quiet = TimeSpan.FromSeconds(20);
+    static readonly TimeSpan KeepCaches = TimeSpan.FromMinutes(3);
     static readonly Timer Timer = new(_ => Trim(), null, Timeout.Infinite, Timeout.Infinite);
+    static readonly Timer CacheTimer = new(_ => DropCaches(), null, Timeout.Infinite, Timeout.Infinite);
     static int _exporting;
     static int _pending;     // 1: an export ended since the last trim
 
@@ -23,14 +25,15 @@ public static class IdleTrim
     /// <summary>An export running; disposing it ends it.</summary>
     public static IDisposable Exporting()
     {
-        Interlocked.Increment(ref _exporting);
+        // export code mutates loaded objects (blueprint templates): a new batch of exports starts from fresh packages
+        if (Interlocked.Increment(ref _exporting) == 1) Trimming?.Invoke();
         return new Running();
     }
 
     /// <summary>Exports running now: a cache kept only while exports run reads this.</summary>
     public static bool IsExporting => Volatile.Read(ref _exporting) > 0;
 
-    /// <summary>Raised when exports stopped and memory is given back: drop what was kept for them.</summary>
+    /// <summary>Raised when a batch of exports starts and a few minutes after the last one: drop what was kept for exports.</summary>
     public static event Action? Trimming;
 
     /// <summary>Some other work for Blender: the trim waits until it has been quiet for a while.</summary>
@@ -49,6 +52,7 @@ public static class IdleTrim
             Interlocked.Decrement(ref _exporting);
             Volatile.Write(ref _pending, 1);
             Timer.Change(Quiet, Timeout.InfiniteTimeSpan);
+            CacheTimer.Change(KeepCaches, Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -56,13 +60,24 @@ public static class IdleTrim
     {
         if (Volatile.Read(ref _exporting) > 0) return;     // its end starts the wait again
         if (Interlocked.Exchange(ref _pending, 0) == 0) return;
-        Trimming?.Invoke();
+        Collect("memory after exports given back");
+    }
+
+    static void DropCaches()
+    {
+        if (Volatile.Read(ref _exporting) > 0 || Trimming is null) return;     // its end starts the wait again
+        Trimming.Invoke();
+        Collect("export caches dropped");
+    }
+
+    static void Collect(string what)
+    {
         var before = PrivateBytes();
         var watch = Stopwatch.StartNew();
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         var after = PrivateBytes();
-        Log.Information("[Material Porter] memory after exports given back: {Before} -> {After} MB in {Ms} ms",
+        Log.Information("[Material Porter] {What}: {Before} -> {After} MB in {Ms} ms", what,
             before >> 20, after >> 20, watch.ElapsedMilliseconds);
     }
 
