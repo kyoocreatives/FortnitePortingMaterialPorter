@@ -107,6 +107,7 @@ public partial class ExportContext
         if (system is null || Effect(system) is not MaterialPorterMesh effect) return null;
         var node = effect.MPEffect ??= new Dictionary<string, object> { ["Kind"] = "System" };
         node["Role"] = role;
+        node["System"] = system.GetPathName();     // a Bridge import's UE plays it from this
         // picked styles' user parameters override the asset's own
         if (EffectUser.TryGetValue(system.GetPathName(), out var user))
             node["User"] = node.TryGetValue("User", out var had) && had is Dictionary<string, object> own
