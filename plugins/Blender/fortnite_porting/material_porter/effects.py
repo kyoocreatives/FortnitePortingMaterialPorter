@@ -506,6 +506,9 @@ def finish(context, mesh, root):
     from .bridge_import import on as bridge
     if bridge(context):
         # UE plays it (Bridge import): placed, its still pieces out of sight; a character's still settles on its bone
+        root["mp_level_system"] = str(fx.get("System") or "")
+        for name, value in (fx.get("User") or {}).items():
+            root[name] = value
         for node in root.children:
             for piece in node.children:
                 piece.hide_render = piece.hide_viewport = True
