@@ -374,12 +374,15 @@ def finish_empty(ctx, mesh, empty_object, imported_children):
     # owner's private overlay module, absent elsewhere)
     from . import effects
     effects.finish(ctx, mesh, empty_object)
-    if mesh.get("MPTimeOfDay") and not bridge(ctx):     # UE draws the sky on a Bridge import
+    if mesh.get("MPTimeOfDay"):
         try:
             from . import sky
         except ImportError:
             return
-        sky.finish(ctx, mesh, empty_object, imported_children)
+        if bridge(ctx):     # UE draws the sky from the stored day
+            sky.store_day(mesh, empty_object)
+        else:
+            sky.finish(ctx, mesh, empty_object, imported_children)
 
 
 def tile_placed(ctx, mesh):
