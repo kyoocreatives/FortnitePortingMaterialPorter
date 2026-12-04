@@ -127,6 +127,7 @@ def expression(node, var):
 MARK, MESHES, STEP = "fpmp_metahuman_board", "fpmp_metahuman_board_meshes", "fpmp_metahuman_board_step"
 MATERIALS = "fpmp_metahuman_board_materials"
 DNA = "fpmp_metahuman_board_dna"             # the RigLogic data the face's drivers are rebuilt from
+FULL_DNA = "fpmp_metahuman_board_full_dna"   # the same as a complete .dna, for UE's RigLogic (riglogic_dna)
 OLD = "fpmp_metahuman_board_legacy"           # a legacy head: the board drives its *_pose keys
 BONES = "fpmp_metahuman_board_bones"         # the board drives the facial bones (RigLogic), not the shape keys
 PREFIX = "MB_"
@@ -362,6 +363,15 @@ def _rig(obj, dna):
         return None
 
 
+def _full_dna(obj, dna):
+    """Writes the head's complete DNA beside its .rigdna for UE's RigLogic (the UE bridge reads FULL_DNA)."""
+    from . import riglogic_dna, riglogic_read
+    try:
+        obj.data[FULL_DNA] = riglogic_dna.write_beside(dna)
+    except (OSError, riglogic_read.RigLogicError) as e:
+        print("[MetaHuman board] %s: no full DNA (%s)" % (obj.name, e))
+
+
 def add(obj, size=None, dna=None):
     """The board beside the head, its knobs driving the face: the facial bones through the head's RigLogic data (`dna`,
     a .rigdna file), else the expression shape keys. Returns the drivers made on raw controls or shape keys (0 when
@@ -420,6 +430,7 @@ def add(obj, size=None, dna=None):
         from . import riglogic_face
         riglogic_face.build(obj, rig, formulas, _writer(obj, data))
         obj.data[DNA] = dna
+        _full_dna(obj, dna)
         for _, key in keys:         # the bones carry the face: its shape keys rest while the board is on
             key.driver_add("value").driver.expression = "0"
         obj.data[BONES] = True
