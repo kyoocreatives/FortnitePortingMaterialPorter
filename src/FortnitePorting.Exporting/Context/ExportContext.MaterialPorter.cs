@@ -68,6 +68,7 @@ public partial class ExportContext
         try
         {
             if (!File.Exists(path)) needed = true;
+            else if (Meta.Settings.BridgeImport && CookedDds.Applies(texture) && !File.Exists(CookedDds.PathFor(path))) needed = true;
             else if (PngAtLeast(path, LargestWanted(texture))) needed = false;
             else
             {
@@ -87,6 +88,14 @@ public partial class ExportContext
         }
         if (!needed) return false;
         lock (_mpTexturesQueued) return _mpTexturesQueued.Add(path);
+    }
+
+    /// <summary>A Bridge export's cooked DDS for UE, next to the PNG (timed for fork-perf).</summary>
+    void MPCookedDds(UTexture texture, string png)
+    {
+        if (!Meta.Settings.BridgeImport || !CookedDds.Applies(texture)) return;
+        using var perf = ExportPerf.Stage("texture cooked dds");
+        CookedDds.Write(texture, png, TextureCap);
     }
 
     /// <summary>The size the cap allows from the texture's mip list, read without loading any pixels (the check below

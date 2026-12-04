@@ -223,6 +223,7 @@ public partial class ExportContext
             case UTexture texture:
             {
                 // MP: a size cap picks the texture's own smaller mip
+                MPCookedDds(texture, path);     // MP: Bridge exports, for UE
                 CTexture? textureBitmap;
                 using (MaterialPorter.ExportPerf.Stage("texture decode"))     // MP
                     textureBitmap = TextureCap > 0 && texture is not UTextureCube
