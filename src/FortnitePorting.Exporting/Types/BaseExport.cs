@@ -22,7 +22,7 @@ public class BaseExport
         Type = exportType;
 
         Context = new Context.ExportContext(metaData);
-        Context.TextureCap = metaData.Settings.TextureCapFor(exportType);     // MP
+        Context.MaterialPorterBegin(metaData.Settings, exportType);     // MP
     }
     
     public async Task WaitForExports()
