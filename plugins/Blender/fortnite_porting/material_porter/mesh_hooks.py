@@ -334,7 +334,7 @@ def after_parts(ctx, rig_type, tasty):
 
     if rig_type == ERigType.OFFICIAL and ctx.type not in RIGGED_APART:
         _official(ctx)
-    if ctx.options.get("FaceBoard", True) and not bridge(ctx):     # off: the face bones stay bare, to pose directly
+    if ctx.options.get("FaceBoard", True):     # off: the face bones stay bare, to pose directly; kept on a Bridge import, whose faces UE poses from it
         _metahuman(ctx)
 
     # a creature, sidekick, sprite, vehicle or LEGO figure armature gets its own rig

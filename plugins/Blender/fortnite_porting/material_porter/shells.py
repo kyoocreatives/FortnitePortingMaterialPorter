@@ -17,6 +17,7 @@ Length scales the depth.
 """
 import bpy
 
+from .bridge_import import mark_fur
 from .ue_graph import SHELL_COUNT, SHELL_LAYER, SHELL_LAYER_N, SHELL_OFFSET, SHELL_VECTOR
 
 KEY = "mp_shells"           # on the context: [{"base", "shell", "depth", "count"}] for apply
@@ -137,6 +138,7 @@ def apply(context, objects):
         for p in mine:
             if p["shell"] not in o.data.materials[:]:
                 o.data.materials.append(p["shell"])
+        mark_fur(o, mod, [p["shell"] for p in mine])
         _log("%s: shell fur, %d shells over %s" % (o.name, count, ", ".join(p["base"].name for p in mine)))
         # Cycles counts each shell a ray crosses (in and out, camera and shadow rays, through
         # overlapping parts such as a wrist under a furry cuff) as a transparent bounce. Past the

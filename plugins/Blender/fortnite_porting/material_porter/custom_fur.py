@@ -325,6 +325,8 @@ def add_fur(obj):
     else:
         mod = obj.modifiers.new(MODIFIER, 'NODES')
     mod.node_group = _fur_group(obj, pairs, use_uv)
+    from .bridge_import import mark_fur
+    mark_fur(obj, mod, [twin for _, twin in pairs])
     from ..processing.utils import set_geo_nodes_param
     for name, value in keep.items():
         if value is not None:
