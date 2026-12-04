@@ -67,8 +67,7 @@ public partial class ExportContext
         bool needed;
         try
         {
-            if (Meta.Settings.BridgeImport && CookedDds.DdsOnly(texture)) needed = !CookedDds.AtLeast(path, LargestWanted(texture));
-            else if (!File.Exists(path)) needed = true;
+            if (!File.Exists(path)) needed = true;
             else if (Meta.Settings.BridgeImport && CookedDds.Applies(texture) && !File.Exists(CookedDds.PathFor(path))) needed = true;
             else if (PngAtLeast(path, LargestWanted(texture))) needed = false;
             else
@@ -91,12 +90,12 @@ public partial class ExportContext
         lock (_mpTexturesQueued) return _mpTexturesQueued.Add(path);
     }
 
-    /// <summary>A Bridge export's cooked DDS for UE, next to the PNG (timed for fork-perf). True when it replaces the PNG.</summary>
-    bool MPCookedDds(UTexture texture, string png)
+    /// <summary>A Bridge export's cooked DDS for UE, next to the PNG (timed for fork-perf).</summary>
+    void MPCookedDds(UTexture texture, string png)
     {
-        if (!Meta.Settings.BridgeImport || !CookedDds.Applies(texture)) return false;
+        if (!Meta.Settings.BridgeImport || !CookedDds.Applies(texture)) return;
         using var perf = ExportPerf.Stage("texture cooked dds");
-        return CookedDds.Write(texture, png, TextureCap) && CookedDds.DdsOnly(texture);
+        CookedDds.Write(texture, png, TextureCap);
     }
 
     /// <summary>The size the cap allows from the texture's mip list, read without loading any pixels (the check below

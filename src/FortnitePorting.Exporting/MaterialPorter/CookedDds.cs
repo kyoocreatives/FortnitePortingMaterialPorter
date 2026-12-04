@@ -22,24 +22,6 @@ public static class CookedDds
     public static bool Applies(UTexture texture) => texture is UTexture2D { PlatformData: { VTData: null } pd }
                                                     && Formats.ContainsKey(pd.PixelFormat ?? "");
 
-    // formats UE reads from the DDS alone (tested on real assets); the others keep their PNG for UE's fallback
-    static readonly HashSet<string> WithoutPng = ["PF_DXT1", "PF_DXT3", "PF_DXT5", "PF_BC5", "PF_BC7"];
-
-    /// <summary>Whether a Bridge export can write only the DDS, no PNG.</summary>
-    public static bool DdsOnly(UTexture texture) => Applies(texture) && WithoutPng.Contains(texture.PlatformData.PixelFormat!);
-
-    /// <summary>Whether the DDS at `png`'s place is at least this size (its header only).</summary>
-    public static bool AtLeast(string png, (int X, int Y) size)
-    {
-        var file = PathFor(png);
-        if (!File.Exists(file)) return false;
-        using var f = new BinaryReader(File.OpenRead(file));
-        if (f.BaseStream.Length < 20 || f.ReadUInt32() != 0x20534444u) return false;
-        f.ReadUInt32(); f.ReadUInt32();
-        var (height, width) = (f.ReadUInt32(), f.ReadUInt32());
-        return width >= size.X && height >= size.Y;
-    }
-
     /// <summary>Writes the DDS: the largest mip with data under the cap (0: none), then each half-size one after it.
     /// False when no mip has data.</summary>
     public static bool Write(UTexture texture, string png, int cap)
