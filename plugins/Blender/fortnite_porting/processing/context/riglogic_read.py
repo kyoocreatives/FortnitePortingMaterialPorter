@@ -105,6 +105,7 @@ def _read_dna(data, base):
     units = (("cm", "m")[r.u16()], ("degrees", "radians")[r.u16()])
     if r.p + 10 > base + off + size:
         raise RigLogicError("DNA descriptor size")
+    axes = (r.u16(), r.u16(), r.u16())
     off, size = index["defn"]
     r.p = base + off
     for _ in range(4):                      # LOD mappings
@@ -118,8 +119,8 @@ def _read_dna(data, base):
         r.vf32()
     if r.p != base + off + size:
         raise RigLogicError("DNA definition size")
-    return {"end": base + max(o + s for o, s in index.values()), "units": units, "gui": names[0], "raw": names[1],
-            "joints": names[2], "parents": parents}
+    return {"end": base + max(o + s for o, s in index.values()), "units": units, "axes": axes, "gui": names[0],
+            "raw": names[1], "joints": names[2], "parents": parents}
 
 
 def _cond_table(r):
@@ -222,16 +223,17 @@ def _read_dump(data, start):
     js["groups"] = r.vec(lambda: dict(zip(fields, (r.u32() for _ in fields))))
     for slot in ("quaternionJoints", "twistSwingJoints", "mlJoints"):
         _null(meta, slot)
-    r.vf32()                                # neutral values
+    js["neutral"] = r.vf32()                # 10 values a joint: t, q (x y z w), s
     r.mu16()                                # variable attribute indices
     r.mu16()                                # joint indices
     r.u16()                                 # joint group count
+    shapes = maps = None
     if meta["evaluators"].get("blendShapes") == "Concrete":
-        r.vu16(), r.vu16(), r.vu16()
+        shapes = {"lods": r.vu16(), "inputIndices": r.vu16(), "outputIndices": r.vu16()}
     if meta["evaluators"].get("animatedMaps") == "Concrete":
-        r.vu16()
-        _cond_table(r)
-    return {"end": r.p, "configuration": cfg, "metadata": meta, "controls": controls, "psd": psd, "joints": js}
+        maps = {"lods": r.vu16(), "table": _cond_table(r)}
+    return {"end": r.p, "configuration": cfg, "metadata": meta, "controls": controls, "psd": psd, "joints": js,
+            "blendShapes": shapes, "animatedMaps": maps}
 
 
 def _joint_attr(output, per_joint):

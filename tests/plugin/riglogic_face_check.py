@@ -58,6 +58,36 @@ check("evaluate: jaw", out["FACIAL_C_Jaw"][:6], [0.0, 0.5, 2.0 * 0.5, -20.0, 0.0
 check("evaluate: eyelid with the corrective", out["FACIAL_L_Eyelid"][3], -40.0 * 0.5 + 5.0 * 0.5)
 check("evaluate: rest is zero", all(v == 0.0 for vals in rr.evaluate(rig, {}).values() for v in vals), True)
 check("GUI to raw", rr.raw_from_gui(rig, {"CTRL_C_jaw.ty": 0.7})["CTRL_expressions.jawOpen"], 0.7)
+
+# --- full DNA: the behavior layer rebuilt from the dump, the cooked layers kept
+from fpmp_baseline.processing.context import riglogic_dna  # noqa: E402
+with open(PATH, "rb") as f:
+    full = riglogic_dna.full(f.read())
+check("full DNA starts with its signature", full[:7], b"DNA\x00\x02\x00\x08")
+check("full DNA keeps the cooked names", rr._read_dna(full, 0)["joints"], SPEC["joints"])
+fr = rr.Reader(full, 7)
+layers = {}
+for _ in range(fr.u32()):
+    lid = full[fr.p:fr.p + 4]
+    fr.p += 4
+    fr.u32()
+    layers[lid] = (fr.u32(), fr.u32())
+fr.p = layers[b"bhvr"][0]
+check("psd count", fr.u16(), 1)
+check("GUI-to-raw rows", (fr.vu16(), fr.vu16()), ([0, 1], [0, 1]))
+fr.vf32(), fr.vf32(), fr.vf32(), fr.vf32()
+check("corrective as rows x columns", (fr.vu16(), fr.vu16(), fr.vf32()), ([3, 3], [0, 1], [1.0, 1.0]))
+check("joint matrix size", (fr.u16(), fr.u16(), fr.u32()), (36, 4, 1))
+g_lods, g_ins, g_outs, g_vals, g_joints = fr.vu16(), fr.vu16(), fr.vu16(), fr.vf32(), fr.vu16()
+check("joint group rows (9 attributes a joint)", (g_lods, g_outs), ([7], [j * 9 + a for j, a, _ in SPEC["rows"]]))
+check("joint group values row-major, rx back in the DNA's frame (runtime y down, DNA y up)",
+      [round(v, 6) for v in g_vals[:len(g_ins)]], [-SPEC["rows"][0][2].get(i, 0.0) for i in g_ins])
+check("ty flips too, tz doesn't", [round(g_vals[k * len(g_ins) + g_ins.index(i)], 6) for k, i in ((1, 0), (2, 3))],
+      [-0.5, 2.0])
+check("joint group joints", g_joints, [1, 2, 3])
+fr.vu16(), fr.vu16(), fr.vu16(), fr.vu16()
+fr.vu16(), fr.vu16(), fr.vf32(), fr.vf32(), fr.vf32(), fr.vf32()
+check("behavior layer ends where its index says", fr.p, sum(layers[b"bhvr"]))
 # a cut file, or one with bytes left over (another layout), fails loudly
 with open(PATH, "rb") as f:
     data = f.read()
@@ -225,6 +255,8 @@ mb.add(head, dna=dna)
 check("bones mode: shape keys held at rest, not driven by the board",
       all(d.driver.expression == "0" and not d.driver.variables for d in mesh.data.shape_keys.animation_data.drivers), True)
 check("bones mode flag", head.data.get("fpmp_metahuman_board_bones"), True)
+check("the board writes the full DNA beside the .rigdna", head.data.get(mb.FULL_DNA) == os.path.join(TMP, "board.dna")
+      and os.path.isfile(os.path.join(TMP, "board.dna")), True)
 check("bones mode: a knob for what the raw controls read", "MB_CTRL_C_jaw" in head.data.bones, True)
 head.pose.bones["MB_CTRL_C_jaw"].location.z = mb.unit(head, "CTRL_C_jaw", "y")
 head.update_tag()
