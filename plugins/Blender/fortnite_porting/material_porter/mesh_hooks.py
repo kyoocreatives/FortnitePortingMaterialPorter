@@ -46,8 +46,9 @@ def before_merge(ctx):
             and not ctx.options.get("MergeArmatures"):
         from .build import mark_shared_bounds
         mark_shared_bounds([imported_mesh.get("Mesh") for imported_mesh in ctx.imported_meshes])
-    # cloth maps onto each part's own vertices: after the join their order is gone (UE simulates it on a Bridge import)
-    ctx.mp_cloth = [] if bridge(ctx) else _cloth_parts(ctx)
+    # cloth maps onto each part's own vertices: after the join their order is gone. A Bridge import keeps the mapping
+    # too (UE simulates the cloth and splits its section by it)
+    ctx.mp_cloth = _cloth_parts(ctx)
     if ctx.type in [EExportType.OUTFIT, EExportType.FALL_GUYS_OUTFIT, EExportType.LEGO_OUTFIT, EExportType.LEGO_WILDLIFE] \
             and ctx.options.get("MergeArmatures"):
         progress.stage("Merging %d parts" % len(ctx.imported_meshes))
@@ -259,9 +260,10 @@ def _cloth_parts(ctx):
     return out
 
 
-def _cloth(ctx):
+def _cloth(ctx, simulated=True):
     """The cloth on the final meshes (after any join): per skeleton its meshes' cloth, and the anim blueprints whose
-    part simulates it."""
+    part simulates it. simulated off (a Bridge import, UE simulates it): the mapping and the mesh's cloth id only, no
+    cache or modifier here."""
     from ..processing.context import cloth_render
     by_part = {p["part"]: p for p in getattr(ctx, "mp_cloth", None) or []}
     out, clothed = {}, set()
@@ -276,14 +278,16 @@ def _cloth(ctx):
         clothes = [c for p in held for c in p["clothes"]]
         clothed.update(p["anim"] for p in held)
         cloth_render.relink(obj, offsets)
-        cloth_render.cache(obj, len(slots["tri"]))
+        if simulated:
+            cloth_render.cache(obj, len(slots["tri"]))
         out.setdefault(skeleton, []).append({"id": cloth_render.tag(obj), "mesh": obj.name, "clothes": clothes, "slots": slots})
     return out, clothed
 
 
-def _dynamics(ctx, cloth=None, clothed=()):
+def _dynamics(ctx, cloth=None, clothed=(), bridged=False):
     """The parts' dynamic bone nodes (AnimDynamics, RigidBody and the controls after it) and cloth, kept on each
-    skeleton that has their bones for the animation bakes."""
+    skeleton that has their bones for the animation bakes. bridged (a Bridge import): kept for UE, which simulates
+    them ("bridge" in the data: no bake here when an animation comes in)."""
     from ..processing.context import dynamics_bake, dynamics_read
     metas = {}
     for m in ctx.imported_meshes:
@@ -305,7 +309,10 @@ def _dynamics(ctx, cloth=None, clothed=()):
                                          if n["kind"] == "rigid_body" else any(w in bones for w in n["program"]["writes"])
                                          if n["kind"] == "control_rig" else n["bone"] in bones)]
             if mine or cloth.get(skeleton):
-                skeleton.data[dynamics_bake.KEY] = json.dumps({"scale": scale, "nodes": mine, "cloth": cloth.get(skeleton, [])})
+                data = {"scale": scale, "nodes": mine, "cloth": cloth.get(skeleton, [])}
+                if bridged:
+                    data["bridge"] = True
+                skeleton.data[dynamics_bake.KEY] = json.dumps(data)
                 progress.item("%s: %d dynamic bones, %d cloth meshes" % (skeleton.name, len(mine), len(cloth.get(skeleton, []))), t0)
     except Exception as e:      # an odd dump costs the dynamic bones, never the import
         Log.error("[Material Porter] dynamic bones (%s: %s)" % (type(e).__name__, e))
@@ -319,13 +326,14 @@ def after_parts(ctx, rig_type, tasty):
     outlines.apply(ctx, [m.get("Mesh") for m in ctx.imported_meshes])
     settle_effects(ctx)
     _correctives(ctx)
-    if not bridge(ctx):     # UE runs cloth and dynamic bones on a Bridge import
-        try:
-            cloth = _cloth(ctx)
-        except Exception as e:      # the cloth is lost, never the dynamic bones or the import
-            Log.error("[Material Porter] cloth (%s: %s)" % (type(e).__name__, e))
-            cloth = ({}, set())
-        _dynamics(ctx, *cloth)
+    # A Bridge import keeps the data UE simulates from (cloth mapping, dynamic bones) without simulating any here
+    bridged = bridge(ctx)
+    try:
+        cloth = _cloth(ctx, simulated=not bridged)
+    except Exception as e:      # the cloth is lost, never the dynamic bones or the import
+        Log.error("[Material Porter] cloth (%s: %s)" % (type(e).__name__, e))
+        cloth = ({}, set())
+    _dynamics(ctx, *cloth, bridged=bridged)
 
     if rig_type == tasty:
         for skeleton in {m.get("Skeleton") for m in ctx.imported_meshes if _alive(m.get("Skeleton"))}:

@@ -14,6 +14,12 @@ def end(armature):
     from ..processing.context import dynamics_bake
     if armature is None or not armature.data.get(dynamics_bake.KEY):
         return
+    import json
+    try:
+        if json.loads(armature.data[dynamics_bake.KEY]).get("bridge"):
+            return      # a Bridge import: UE simulates its dynamic bones and cloth
+    except ValueError:
+        pass
     try:
         from ..processing.context.dynamics_runner import STATE
         armature.data[STATE] = "EmoteOrMelee"       # an emote plays: the game's emote state
