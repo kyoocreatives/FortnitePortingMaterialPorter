@@ -126,6 +126,12 @@ class LightImportMixin:
         # what UE stored, for retuning the power
         light_data["ue_intensity"] = data.get("Intensity") or 0.0
         light_data["ue_units"] = data.get("IntensityUnits") or "Candelas"
+        # the rest of the game light, so the UE bridge can send it unconverted while the power is untouched
+        light_data["ue_energy"] = light_data.energy
+        light_data["ue_color"] = [float(c) for c in [color["R"], color["G"], color["B"]]]
+        light_data["ue_temperature"] = float(data.get("Temperature") or 6500.0) if data.get("UseTemperature") else 0.0
+        light_data["ue_inverse_squared"] = bool(data.get("InverseSquaredFalloff", True))
+        light_data["ue_falloff_exponent"] = float(data.get("FalloffExponent", 8.0))
         # the actor it came from; its own meshes won't shadow it (material_porter.shadow_linking)
         if data.get("Actor"):
             light["mp_actor"] = str(data["Actor"])
