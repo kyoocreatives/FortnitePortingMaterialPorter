@@ -9,6 +9,7 @@ using CUE4Parse.UE4.Assets.Exports.StaticMesh;
 using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.Assets.Objects;
 using CUE4Parse.UE4.Objects.Core.Math;
+using CUE4Parse.UE4.Objects.Engine;
 using CUE4Parse.UE4.Objects.UObject;
 using FortnitePorting.CUE4Parse.Extensions;
 using FortnitePorting.Exporting.MaterialPorter;
@@ -226,6 +227,95 @@ public partial class ExportContext
         }
     }
 
+    /// <summary>
+    /// A blueprint class's Niagara components, its parents' included (a child's construction script or inherited-component override
+    /// wins), as placed effects: relative transform, user parameter overrides. Hidden ones and ones without a system are left out.
+    /// </summary>
+    public List<ExportEffect> BlueprintEffects(UBlueprintGeneratedClass blueprint)
+    {
+        var components = new Dictionary<string, UObject>(StringComparer.OrdinalIgnoreCase);
+        var guard = 0;
+        for (var c = blueprint; c is not null && guard++ < 8; c = c.SuperStruct?.Load<UBlueprintGeneratedClass>())
+        {
+            var templates = c.GetOrDefault<UObject?>("InheritableComponentHandler")?.GetOrDefault("Records", Array.Empty<FStructFallback>())
+                .Select(r => r.GetOrDefault<UObject?>("ComponentTemplate")) ?? [];
+            if (c.GetOrDefault<UObject?>("SimpleConstructionScript") is { } scs)
+                templates = templates.Concat(scs.GetOrDefault("AllNodes", Array.Empty<UObject>()).Select(n => n.GetOrDefault<UObject?>("ComponentTemplate")));
+            foreach (var t in templates)
+                if (t is not null && t.ExportType.EndsWith("NiagaraComponent", StringComparison.Ordinal)) components.TryAdd(t.Name, t);
+        }
+        var effects = new List<ExportEffect>();
+        foreach (var component in components.Values)
+        {
+            try
+            {
+                if (NiagaraComponentEffect(component) is { } effect) effects.Add(effect);
+            }
+            catch (Exception e)
+            {
+                Serilog.Log.Warning("[Material Porter] {Blueprint}: its {Component} wasn't read ({Error})", blueprint.Name, component.Name, e.Message);
+            }
+        }
+        return effects;
+    }
+
+    private ExportEffect? NiagaraComponentEffect(UObject component)
+    {
+        // an override keeps only what it changes: the rest is on its archetype (the parent class's template)
+        var chain = new List<UObject>();
+        for (var o = component; o is not null && chain.Count < 8; o = o.Template?.Load()) chain.Add(o);
+        T Get<T>(string name, T fallback)
+        {
+            foreach (var o in chain)
+                if (o.TryGetValue(out T value, name)) return value;
+            return fallback;
+        }
+        if (!Get("bVisible", true) || Get("bHiddenInGame", false)) return null;
+        if (Get<UObject?>("Asset", null) is not { } system) return null;
+        return new ExportEffect
+        {
+            Name = component.Name, System = system.GetPathName(),
+            Parameters = MapReader.UserParameters(chain),
+            MPPieces = BridgeEffectPieces(system.GetPathName()),
+            Location = Get("RelativeLocation", FVector.ZeroVector),
+            Rotation = Get("RelativeRotation", FRotator.ZeroRotator),
+            Scale = Get("RelativeScale3D", FVector.OneVector),
+        };
+    }
+
+    private readonly Dictionary<string, List<ExportMesh>?> _bridgePieces = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A Bridge import's placed effect plays in UE, which has no geometry of its own: the meshes its mesh renderers draw, as the
+    /// replay tree keeps them (an emitter node per emitter holding its mesh pieces). Null outside Bridge imports or without any.
+    /// </summary>
+    private List<ExportMesh>? BridgeEffectPieces(string systemPath)
+    {
+        if (!Meta.Settings.BridgeImport || string.IsNullOrEmpty(systemPath)) return null;
+        if (_bridgePieces.TryGetValue(systemPath, out var known)) return known;
+        List<ExportMesh>? pieces = null;
+        try
+        {
+            if (FileProvider.TryLoadPackageObject(systemPath, out var system))
+                foreach (var emitter in Effects.Emitters(system))
+                {
+                    var node = new MaterialPorterMesh
+                    {
+                        Name = emitter.Name, IsEmpty = true,
+                        MPEffect = new Dictionary<string, object> { ["Kind"] = "Emitter", ["Sim"] = emitter.Sim },
+                    };
+                    foreach (var renderer in emitter.Renderers.Where(r => r.ExportType == "NiagaraMeshRendererProperties"))
+                        node.Children.AddRange(EffectRenderer(system, emitter, renderer));
+                    if (node.Children.Count > 0) (pieces ??= []).Add(node);
+                }
+        }
+        catch (Exception e)
+        {
+            Serilog.Log.Warning("[Material Porter] {System}: its mesh pieces weren't read ({Error})", systemPath, e.Message);
+        }
+        return _bridgePieces[systemPath] = pieces;
+    }
+
     public ExportMesh Effect(UObject system)
     {
         var emitters = Effects.Emitters(system);
@@ -237,6 +327,7 @@ public partial class ExportContext
                 root.MPEffect = new Dictionary<string, object>
                 {
                     ["Kind"] = "System", ["Exports"] = Effects.Program(system), ["Fields"] = Effects.Fields(system),
+                    ["System"] = system.GetPathName(),     // a Bridge import's UE plays it from this
                 };
             }
             catch (Exception e)
