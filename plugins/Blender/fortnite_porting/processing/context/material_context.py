@@ -210,6 +210,8 @@ class MaterialImportContext:
         output_node = nodes.new(type="ShaderNodeOutputMaterial")
         output_node.location = (200, 0)
 
+        if bpy.data.node_groups.get("FPv4 Material Build") is None:     # MP: a Bridge import loads FP's shaders only now
+            ensure_blend_data()
         shader_node = nodes.new(type="ShaderNodeGroup")
         shader_node.node_tree = bpy.data.node_groups.get("FPv4 Material Build")
 

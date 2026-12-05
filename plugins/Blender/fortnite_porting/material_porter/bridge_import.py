@@ -3,6 +3,7 @@ materials and runs the effects, cloth and sky. Each slot gets a flat preview mat
 the game's material; Blender-only work (graph translation, textures, effect replay, cloth, sky) is
 skipped. Off (the default): the full import, as Cycles, Eevee, baking and imports without UE need."""
 import json
+import os
 
 import bpy
 
@@ -21,6 +22,26 @@ GREY = (0.5, 0.5, 0.5, 1.0)
 
 def on(context):
     return bool((getattr(context, "options", None) or {}).get(OPTION))
+
+
+# what a Bridge import takes from FP's shader library (fortnite_porting_materials.blend): the geometry groups hiding the
+# sections the game doesn't draw (UE gets the mesh without them). FP's shaders come only if a slot falls back to them.
+_LIBRARY = {"node_groups": ("FPv4 Vertex Crunch", "FPv4 Full Vertex Crunch"), "materials": ("M_VertexCrunch",)}
+
+
+def load_library():
+    """FP's library for a Bridge import: its data file (rig and face board shapes), of its shaders file only _LIBRARY."""
+    from ..utils import ensure_blend_data_for_file
+    from . import blend_data
+    ensure_blend_data_for_file("fortnite_porting_data.blend")
+    want = {kind: [n for n in names if getattr(bpy.data, kind).get(n) is None] for kind, names in _LIBRARY.items()}
+    if not any(want.values()):
+        return
+    path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "fortnite_porting_materials.blend")
+    with bpy.data.libraries.load(path) as (src, dst):
+        for kind, names in want.items():
+            setattr(dst, kind, [n for n in names if n in getattr(src, kind)])
+    blend_data.appended(dst)
 
 
 def params_json(overlay):
@@ -44,9 +65,30 @@ def _colour(vectors):
     return r, g, b, 1.0
 
 
+_previews = {}      # (path, variant) -> preview: walking every material per slot was quadratic on a map
+_indexed = {"file": None, "count": 0}   # the file and material count the index was last checked against
+
+
+def _index():
+    _previews.clear()
+    for m in bpy.data.materials:
+        if m.get(KEY_BRIDGE) and m.get("mp_path"):
+            _previews.setdefault((m["mp_path"], m.get("mp_variant", "")), m)
+    _indexed.update(file=bpy.data.filepath, count=len(bpy.data.materials))
+
+
 def _existing(path, variant):
-    return next((m for m in bpy.data.materials if m.get(KEY_BRIDGE) and m.get("mp_path") == path
-                 and m.get("mp_variant", "") == variant), None)
+    # another file, or materials removed: index again
+    if _indexed["file"] != bpy.data.filepath or len(bpy.data.materials) < _indexed["count"]:
+        _index()
+    mat = _previews.get((path, variant))
+    try:
+        if mat is None or (mat.get(KEY_BRIDGE) and mat.get("mp_path") == path):
+            return mat
+    except ReferenceError:      # removed since
+        pass
+    _index()
+    return _previews.get((path, variant))
 
 
 def preview(master, vectors, path, name, overlay, variant):
@@ -71,6 +113,8 @@ def preview(master, vectors, path, name, overlay, variant):
     mat[KEY_MASTER] = str(master or "")
     if overlay:
         mat[KEY_PARAMS] = params_json(overlay)
+    _previews[(path, variant)] = mat
+    _indexed["count"] = len(bpy.data.materials)
     return mat
 
 
