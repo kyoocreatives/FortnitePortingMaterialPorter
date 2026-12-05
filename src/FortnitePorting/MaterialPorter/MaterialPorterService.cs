@@ -318,6 +318,7 @@ public partial class MaterialPorterService : IService
         // what this build does: the Material Fixer shows island recovery only where islands are
         if (route == "fork-caps") return new { islands = Fork.Islands };
         if (EditorRoute(route, query) is { } editor) return await editor;
+        if (await EffectRouteAsync(route, query) is { } effect) return effect;   // the UE bridge's effects
         if (route.StartsWith("fork-island-"))
         {
             // the Material Fixer's island texture recovery (IslandMaterials)
