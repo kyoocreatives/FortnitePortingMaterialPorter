@@ -463,6 +463,17 @@ class FPMP_OT_UpdateLandscapeMaterial(bpy.types.Operator):
                 if not path:
                     continue
                 new = rebuilt.get(mat.name)
+                if new is None and mat.get("mp_bridge"):
+                    # a Bridge preview: UE builds it; the panel's switches go into its parameters (a static
+                    # permutation there) and any layer they bring in into the weightmaps
+                    params = json.loads(mat.get("mp_params") or "{}")
+                    if edits := dict(mat.get(EDITS) or {}):
+                        params["switches"] = dict(params.get("switches") or {}, **{k: bool(v) for k, v in edits.items()})
+                        mat["mp_params"] = json.dumps(params, sort_keys=True)
+                        del mat[EDITS]
+                        mat.update_tag()        # the bridge sends the material again
+                    _new_layers(mat, o)
+                    new = rebuilt[mat.name] = mat
                 if new is None:
                     job = types.SimpleNamespace(options={"RimLight": bool(mat.get("MPRimLight"))},
                                                 type=types.SimpleNamespace(name="MESH"))

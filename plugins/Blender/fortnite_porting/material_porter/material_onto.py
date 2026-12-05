@@ -55,9 +55,57 @@ def onto_selected(ctx, materials):
 
 def _layers(material):
     """A landscape material's layers: the names of its landscape layer nodes ("layer <name>", reading a colour
-    attribute or a weightmap)."""
+    attribute or a weightmap). A Bridge preview has no nodes: its game graph's layer names then."""
+    if material is not None and material.get("mp_bridge") and material.get("mp_path"):
+        return set(graph_layers(str(material["mp_path"])))
     return {n.label[len("layer "):] for tree in _trees(material) for n in tree.nodes
             if n.bl_idname in ("ShaderNodeVertexColor", "ShaderNodeTexImage") and n.label.startswith("layer ")}
+
+
+LANDSCAPE_LAYER_TYPES = ("MaterialExpressionLandscapeLayerSample", "MaterialExpressionLandscapeLayerWeight",
+                         "MaterialExpressionLandscapeLayerSwitch", "MaterialExpressionLandscapeLayerBlend")
+_GRAPH_LAYERS = {}      # game path: frozenset of layer names (the app's graphs don't change in a session)
+
+
+def graph_layers(path, app=None):
+    """The landscape layer names a game material's graph and its functions read (the FP app's graph dumps), for a
+    Bridge preview, which UE builds: every layer of the master, whichever its switches use. Empty when the app
+    can't answer."""
+    if path in _GRAPH_LAYERS:
+        return _GRAPH_LAYERS[path]
+    import json
+    if app is None:
+        from .app_client import AppClient
+        from .hook import URL
+        app = AppClient(URL)
+    names, seen = set(), set()
+    try:
+        entry = app.get("material", path)
+        todo = [app.local(entry["graph"])] if entry.get("graph") else []
+        while todo:
+            file = todo.pop()
+            if file in seen:
+                continue
+            seen.add(file)
+            with open(file, encoding="utf-8") as f:
+                exports = json.load(f)
+            for x in exports:
+                t, p = x.get("Type"), x.get("Properties") or {}
+                if t in LANDSCAPE_LAYER_TYPES:
+                    names.add(p.get("ParameterName"))
+                    names |= {layer.get("LayerName") for layer in p.get("Layers") or []}
+                elif t == "MaterialExpressionMaterialFunctionCall":
+                    objpath = (p.get("MaterialFunction") or {}).get("ObjectPath", "")
+                    if objpath and not objpath.startswith("/Engine/"):     # the engine's functions read no layers
+                        try:
+                            todo.append(app.graph(objpath))
+                        except Exception as e:      # a function the app can't dump: its layers are missed
+                            Log.info("layers of %s: %s" % (objpath, e))
+    except Exception as e:
+        Log.info("landscape layers of %s: %s" % (path, e))
+        return frozenset()
+    found = _GRAPH_LAYERS[path] = frozenset(n for n in names if n and n != "None" and not n.startswith("__"))
+    return found
 
 
 def _trees(material):
