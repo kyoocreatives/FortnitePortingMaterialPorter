@@ -507,6 +507,9 @@ def finish(context, mesh, root):
     if bridge(context):
         # UE plays it (Bridge import): placed, its still pieces out of sight; a character's still settles on its bone
         root["mp_level_system"] = str(fx.get("System") or "")
+        root[effect_replay.KEY_SCALE] = float(context.scale)     # UE sizes the effect by it
+        if fx.get("Sockets"):
+            root[effect_replay.KEY_SOCKETS] = ",".join(fx["Sockets"])
         for name, value in (fx.get("User") or {}).items():
             root[name] = value
         for node in root.children:

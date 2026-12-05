@@ -181,6 +181,7 @@ def import_effects(context, effects_list):
         for entry in effects_list:
             if entry.get("System"):
                 place = _place(context, entry, _name(entry["System"]))
+                place["mp_effect_scale"] = float(context.scale)       # UE sizes the effect by it (effect_replay.KEY_SCALE)
                 for name, value in _user_parameters(entry).items():
                     place[name] = value
         hook._log("Effects: %d placed for the UE bridge, not replayed" % len(effects_list))

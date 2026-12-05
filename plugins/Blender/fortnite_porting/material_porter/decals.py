@@ -31,6 +31,7 @@ KEY_HITS = "mp_decal_hits"      # vertices that found a surface
 KEY_FACING = "mp_decal_facing"  # of those, on a surface facing the decal's origin side
 KEY_VERTS = "mp_decal_verts"    # total vertices
 KEY_FADE = "mp_decal_fade_screen_size"
+KEY_MATERIAL = "mp_decal_material"  # on a Bridge import's decal empty: its material's preview
 
 LIFT = 1.0                      # cm off the surface...
 LIFT_SORT = 0.2                 # ...plus 2 mm per SortOrder step (avoids z-fighting between layers)
@@ -345,9 +346,66 @@ def _one(context, entry, surfaces, done, stats):
     return obj
 
 
+def _bridge_one(context, entry):
+    """A Bridge import's decal: an empty UE's bridge spawns a DecalActor from (its box, projecting along local -Z, U
+    along local X), with the material's preview. Nothing projected here."""
+    from ..processing.utils import make_euler, make_vector
+    from .hook import build_exact
+    material = entry.get("Material")
+    if not material or material.get("MPHidden"):
+        return None
+    mat = build_exact(context, material)
+    if mat is None:
+        return None
+    scale = float(context.scale)
+    size = entry.get("DecalSize") or {"X": 128.0, "Y": 256.0, "Z": 256.0}
+    sc3 = entry.get("Scale") or {"X": 1.0, "Y": 1.0, "Z": 1.0}
+    half = [abs(float(size[k]) * float(sc3[k])) * scale for k in "XYZ"]
+    r = make_euler(entry["Rotation"]).to_matrix()
+    # local X = the decal's Z (U), local Y = its Y, local -Z = its X (the projection)
+    basis = Matrix((r @ Vector((0.0, 0.0, 1.0)), r @ Vector((0.0, 1.0, 0.0)), -(r @ Vector((1.0, 0.0, 0.0))))).transposed()
+    obj = bpy.data.objects.new("Decal %s" % material.get("Name"), None)
+    obj.empty_display_type = 'CUBE'
+    obj.empty_display_size = 1.0
+    obj.matrix_world = Matrix.Translation(make_vector(entry["Location"], unreal_coords_correction=True) * scale) @ basis.to_4x4()
+    obj.scale = (half[2], half[1], half[0])
+    context.collection.objects.link(obj)
+    sort_order = int(entry.get("SortOrder") or 0)
+    obj[KEY] = material.get("Name") or ""
+    obj[KEY_MATERIAL] = mat
+    obj[KEY_SORT] = sort_order
+    obj[KEY_BOX] = [h / scale for h in half]
+    fade = entry.get("FadeScreenSize")
+    if fade is not None:
+        obj[KEY_FADE] = float(fade)
+    if entry.get("MPHidden"):
+        obj["mp_hidden"] = 1.0
+    if entry.get("MPLayer"):
+        obj["mp_layer"] = str(entry["MPLayer"])
+    actor = getattr(obj, "ue_bridge_actor", None)     # the UE bridge add-on's own settings, when it is enabled
+    if actor is not None:
+        actor.kind = 'DECAL'
+        actor.material = mat
+        actor.sort_order = max(-1000, min(1000, sort_order))
+        if fade is not None:
+            actor.fade_screen_size = max(0.0, min(1.0, float(fade)))
+    return obj
+
+
 def import_decals(context, decals):
     """Place `decals` (the payload's list, may be None) into the import's collection."""
     if not decals:
+        return
+    from .bridge_import import on as bridge
+    if bridge(context):
+        start, placed, failed = time.time(), 0, 0
+        for entry in decals:
+            try:
+                placed += _bridge_one(context, entry) is not None
+            except Exception as e:
+                failed += 1
+                _log("decal %s: not placed (%s: %s)" % (entry.get("Name"), type(e).__name__, e))
+        _log("decals: %d placed as UE decal actors (Bridge import), %d failed; %.1f s" % (placed, failed, time.time() - start))
         return
     start = time.time()
     stats = {"decals": 0, "verts": 0, "hits": 0, "facing": 0, "exact": 0, "fallback": 0, "FP": 0, "none": 0, "no material": 0, "failed": 0}
