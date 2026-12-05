@@ -99,7 +99,19 @@ public partial class MeshExport
     {
         Lights.AddRange(Context.MaterialPorterLights);
         Decals = [.. Context.MaterialPorterDecals];
-        Effects = [.. Context.MaterialPorterEffects];
+        (Effects ??= []).AddRange(Context.MaterialPorterEffects);
+    }
+
+    // a prefab prop's blueprint effects, placed by the prop's transform (the rest may be grouped under an item that drops them)
+    private void AddPropEffects(FTransform transform, ref List<ExportObject> objects)
+    {
+        foreach (var effect in objects.OfType<ExportEffect>())
+        {
+            var local = new FTransform(effect.Rotation.Quaternion(), effect.Location, effect.Scale);
+            var world = local * transform;
+            (Effects ??= []).Add(effect with { Location = world.Translation, Rotation = world.Rotator(), Scale = world.Scale3D });
+        }
+        objects = objects.Where(o => o is not ExportEffect).ToList();
     }
 
     // a sprite's second material slot and its effects

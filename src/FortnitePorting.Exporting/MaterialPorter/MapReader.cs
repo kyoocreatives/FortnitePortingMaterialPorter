@@ -623,10 +623,13 @@ public sealed class MapReader
     /// (ParameterData) plus where each named parameter sits in it (SortedParameterOffsets: Offset, Name, TypeDef). Floats, ints, bools,
     /// vectors and colours are read; a store naming no parameters (or types read elsewhere) gives none.
     /// </summary>
-    Dictionary<string, object> UserParameters(UObject c)
+    Dictionary<string, object> UserParameters(UObject c) => UserParameters(Chain(c));
+
+    /// <summary>The same, over a component and its templates (first store that names parameters wins).</summary>
+    public static Dictionary<string, object> UserParameters(IEnumerable<UObject> chain)
     {
         var found = new Dictionary<string, object>(StringComparer.Ordinal);
-        foreach (var x in Chain(c))
+        foreach (var x in chain)
         {
             // read through the export's JSON, as a dynamic instance's values are (the struct's arrays come as plain tokens)
             if (JObject.Parse(JsonConvert.SerializeObject(x, Ser))["Properties"]?["OverrideParameters"] is not JObject store) continue;

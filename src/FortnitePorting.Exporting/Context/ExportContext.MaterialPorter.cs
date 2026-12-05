@@ -451,9 +451,13 @@ public partial class ExportContext
     }
 
     /// <summary>One particle system as the world export's record: world transform, system path and user parameters.</summary>
-    private static ExportEffect Effect(MapEffect e)
+    private ExportEffect Effect(MapEffect e)
     {
-        var export = new ExportEffect { Name = e.Name, System = e.System, Parameters = e.Parameters, MPHidden = e.Hidden ? true : null, MPLayer = e.Layer };
+        var export = new ExportEffect
+        {
+            Name = e.Name, System = e.System, Parameters = e.Parameters, MPHidden = e.Hidden ? true : null, MPLayer = e.Layer,
+            MPPieces = BridgeEffectPieces(e.System),
+        };
         SetMaterialPorterTransform(export, e.World);
         return export;
     }
