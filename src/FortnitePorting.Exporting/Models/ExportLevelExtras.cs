@@ -27,6 +27,9 @@ public record ExportEffect : ExportObject
     public string System = string.Empty;
     /// <summary>User parameter overrides by name ("x", not "User.x"): float, int, bool, or floats (vector, colour); may be empty.</summary>
     public Dictionary<string, object> Parameters = [];
+    /// <summary>A Bridge import's: the system's mesh renderer pieces (emitter nodes with their meshes), for UE to draw them; omitted otherwise.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public List<ExportMesh>? MPPieces;
     /// <summary>True when the game hides it (the map export's Hidden Actors option); omitted otherwise.</summary>
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
     public bool? MPHidden;

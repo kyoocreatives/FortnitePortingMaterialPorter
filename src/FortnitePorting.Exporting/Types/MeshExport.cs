@@ -284,6 +284,7 @@ public partial class MeshExport : BaseExport
                     
                     var transform = prop.GetOrDefault<FTransform>("Transform");
                     var objects = Context.LevelSaveRecord(targetSaveRecord);
+                    AddPropEffects(transform, ref objects);     // MP
                     if (!GroupOffPivot(prop, transform, ref objects))     // MP
                     foreach (var mesh in objects)
                     {
@@ -626,6 +627,10 @@ public partial class MeshExport : BaseExport
             else if (obj is ExportLight exportLight)
             {
                 Lights.Add(exportLight);
+            }
+            else if (obj is ExportEffect exportEffect)     // MP: a blueprint's Niagara component
+            {
+                (Effects ??= []).Add(exportEffect);
             }
         }
     }

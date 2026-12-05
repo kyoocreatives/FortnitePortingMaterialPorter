@@ -115,6 +115,20 @@ def _place(context, entry, name):
     return place
 
 
+def _bridge_pieces(context, place, nodes):
+    """A Bridge placement's mesh renderer pieces (the app's MPPieces: emitter nodes with their meshes), hidden under it: UE has
+    no geometry of its own, the UE bridge sends these for the effect's mesh renderers. Returns how many meshes."""
+    count = 0
+    for node in nodes or ():
+        emitter = context.import_model(node, parent=place)
+        if emitter is None:
+            continue
+        for piece in emitter.children:
+            piece.hide_render = piece.hide_viewport = True
+            count += piece.type == 'MESH'
+    return count
+
+
 def _import(context, job, payload, entry, name):
     """One placed effect: its export imported under its placement. Returns (placement, effect root,
     number of particle objects the replay drew), or raises."""
@@ -178,12 +192,15 @@ def import_effects(context, effects_list):
         return
     from .bridge_import import on as bridge
     if bridge(context):     # UE plays them: each placement with its system and user parameters, nothing fetched
+        pieces = 0
         for entry in effects_list:
             if entry.get("System"):
                 place = _place(context, entry, _name(entry["System"]))
+                place["mp_effect_scale"] = float(context.scale)       # UE sizes the effect by it (effect_replay.KEY_SCALE)
                 for name, value in _user_parameters(entry).items():
                     place[name] = value
-        hook._log("Effects: %d placed for the UE bridge, not replayed" % len(effects_list))
+                pieces += _bridge_pieces(context, place, entry.get("MPPieces"))
+        hook._log("Effects: %d placed for the UE bridge (%d mesh pieces), not replayed" % (len(effects_list), pieces))
         return
     job = hook._session(context)
     t0 = time.perf_counter()

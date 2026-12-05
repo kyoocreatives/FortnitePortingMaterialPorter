@@ -888,6 +888,7 @@ public partial class MaterialPorterService
                 .Concat(PickedStyles(asset, query["styles"]))
                 .ToArray();
             using var assetMeta = AppServices.AppSettings.ExportSettings.CreateExportMeta(EExportLocation.Blender);
+            if (query["bridge"] == "1") assetMeta.Settings.BridgeImport = true;     // as a Bridge import exports it
             var assetSession = new ExportSession(assetMeta);
             var assetData = await assetSession.RunAsync(() => [assetSession.CreateExport(asset.Name, asset, type, styles)]);
             return new JRaw(JsonConvert.SerializeObject(new

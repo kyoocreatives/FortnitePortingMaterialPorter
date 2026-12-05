@@ -93,7 +93,7 @@ class ExactChoice:
         self._outcome("reused")
         ensure_slot_uvs(material_slot, existing)
         fit_textures(self.ctx, existing, material_data.get("Path"))
-        if is_toon(material_data):
+        if not self.bridge and is_toon(material_data):
             self.ctx.add_toon_outline = True
         if hide := existing.get("MPHideElements"):
             self.ctx.partial_vertex_crunch_materials[existing] = json.loads(hide)
@@ -117,8 +117,8 @@ class ExactChoice:
         if not exact:
             return False
         self._outcome("bridge preview" if self.bridge else "exact")
-        # outline is FP's: a Solidify shell drawn with M_FP_Outline
-        if is_toon(material_data):
+        # outline is FP's: a Solidify shell drawn with M_FP_Outline (not on a Bridge import: UE draws the game's)
+        if not self.bridge and is_toon(material_data):
             self.ctx.add_toon_outline = True
         exact["Hash"] = hash_code(material_hash)
         exact["MPRimLight"] = self.rim_light
