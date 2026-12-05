@@ -93,7 +93,8 @@ public partial class InstallationProfile : ObservableValidator
         if (!CanFetchVersion) return;
 
         var version = FetchVersion.Trim();
-        var response = await Api.FortnitePorting.FortniteVersion(version);
+        var response = await Api.FortnitePorting.FortniteVersion(version)
+                       ?? await MaterialPorter.VersionArchive.FetchAsync(version);     // MP: FP's API down
         if (response is null)
         {
             Info.Message("Fetch Data", $"Failed to data for {version}", InfoBarSeverity.Error);
@@ -125,6 +126,12 @@ public partial class InstallationProfile : ObservableValidator
             }
 
             MappingsFile = mappingsFilePath;
+            UseMappingsFile = true;
+            mappingsFound = true;
+        }
+        else if (MaterialPorter.VersionArchive.LocalMappings(version) is { } localMappings)     // MP
+        {
+            MappingsFile = localMappings;
             UseMappingsFile = true;
             mappingsFound = true;
         }
