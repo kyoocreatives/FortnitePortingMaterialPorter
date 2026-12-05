@@ -100,7 +100,8 @@ def steps(exports, meta, context_type):
             if EExportType(export.get("Type")) in (EExportType.WORLD, EExportType.PREFAB) \
                     and EPrimitiveExportType(export.get("PrimitiveType")) == EPrimitiveExportType.MESH \
                     and isinstance(context, ImportContext):
-                world = True
+                from .bridge_import import on as bridge
+                world = world or not bridge(context)    # a Bridge import's water is UE's: no depth measured here
                 yield from _map_steps(context, export)
             else:
                 context.run(export)

@@ -126,8 +126,12 @@ class ProgressMixin:
         super().run(data)
 
     def load_blend_data(self):
+        from .bridge_import import load_library, on as bridge
         t0, groups = time.perf_counter(), len(bpy.data.node_groups)
-        super().load_blend_data()
+        if bridge(self):
+            load_library()
+        else:
+            super().load_blend_data()
         if len(bpy.data.node_groups) > groups:
             item("FP's shader library appended", t0)
 
