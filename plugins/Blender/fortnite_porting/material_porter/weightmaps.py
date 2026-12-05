@@ -93,6 +93,7 @@ def ensure(meshes, layers):
         if slot[0] not in maps:
             image = bpy.data.images.new("%s %s" % (name, slot[0]), size, size, alpha=False, float_buffer=False)
             image.colorspace_settings.name = 'Non-Color'
+            image.use_fake_user = True   # a Bridge preview has no image nodes: no user, gone at the next save
             black = np.zeros((size * size, 4), dtype=np.float32)
             black[:, 3] = 1.0
             _store(image, black)        # written, then packed (a generated image packs as nothing)
