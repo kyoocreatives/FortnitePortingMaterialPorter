@@ -56,7 +56,7 @@ public partial class AppWindowModel(
         }
 
         var broadcastResponse = await _api.FortnitePorting.Broadcasts();
-        foreach (var broadcast in broadcastResponse.Entries)
+        foreach (var broadcast in broadcastResponse?.Entries ?? [])   // MP: null while the API is down
         {
             if (!broadcast.IsEnabled)
                 continue;

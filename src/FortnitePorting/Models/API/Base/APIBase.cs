@@ -34,7 +34,8 @@ public class APIBase
             if (verbose)
                 Log.Information("[{Method}] {StatusDescription} ({StatusCode}): {Uri}", request.Method,
                     response.StatusDescription, (int)response.StatusCode, request.Resource);
-            if (verbose && response.ErrorException is not null) Log.Error(response.ErrorException.ToString());
+            // MP: an error page (502 while the API is down) is not worth a parse stack trace
+            if (verbose && response.ErrorException is not null && response.IsSuccessStatusCode) Log.Error(response.ErrorException.ToString());
             if (notifyRateLimit && response.StatusCode == HttpStatusCode.TooManyRequests)
             {
                 Info.Message("Rate Limit", "You are being rate limited, please slow down your requests.",

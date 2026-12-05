@@ -35,10 +35,10 @@ public partial class HomeViewModel(
         TaskService.Run(async () =>
         {
             var newsResponse = await _api.FortnitePorting.News();
-            News = [..newsResponse.Entries.OrderByDescending(entry => entry.Date)];
+            News = [..(newsResponse?.Entries ?? []).OrderByDescending(entry => entry.Date)];
 
             var featuredArtResponse = await _api.FortnitePorting.FeaturedArt();
-            var featured = featuredArtResponse.Entries.ToList();
+            var featured = (featuredArtResponse?.Entries ?? []).ToList();   // MP: the API being down must not stop the game loading
             featured.Shuffle();
             FeaturedArt = [..featured];
 
