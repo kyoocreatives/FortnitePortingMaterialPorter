@@ -49,8 +49,14 @@ def _session(context):
 
 def prefetch_materials(context, paths):
     """Asks the app for the import's materials in the background while meshes import (progress.export_begin)."""
-    # 0: off, for timing; a Bridge import asks for none (its previews come from FP's material data)
-    if bpy.app.version >= (5, 0, 0) and os.environ.get("MATERIAL_PORTER_PREFETCH") != "0" and not bridge_import.on(context):
+    # 0: off, for timing; a Bridge import asks UE instead (its previews come from FP's material data)
+    if os.environ.get("MATERIAL_PORTER_PREFETCH") == "0":
+        return
+    if bridge_import.on(context):
+        n = bridge_import.prefetch_ue(paths)
+        if n:
+            _log("UE bridge rebuilding %d materials ahead" % n)
+    elif bpy.app.version >= (5, 0, 0):
         _session(context)["app"].prefetch("material", paths)
 
 
