@@ -517,6 +517,12 @@ def finish(context, mesh, root):
                 piece.hide_render = piece.hide_viewport = True
         if (waiting := getattr(context, "mp_deferred_effects", None)) is not None:
             waiting.append(root)
+            return
+        # one sent on its own (Effects page, contrail, emote): UE starts it at the current frame, looped as the replay would
+        if effect_replay.KEY_START not in root:
+            root[effect_replay.KEY_START] = scene.frame_current
+        if effect_replay.KEY_LOOP not in root:
+            root[effect_replay.KEY_LOOP] = not root.get(effect_replay.KEY_REPEATS) and role not in ("trail", "swing", "event", "impact")
         return
     if not fx.get("Exports"):
         # nothing can be played (GPU emitters only): its still pieces are put out of sight

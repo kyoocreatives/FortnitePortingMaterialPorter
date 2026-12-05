@@ -88,10 +88,25 @@ def own_effect():
     piece = bpy.data.objects.new("piece", data)
     piece.parent = node
     ctx.collection.objects.link(piece)
+    bpy.context.scene.frame_set(112)
     effects.finish(ctx, {"MPEffect": {"Kind": "System", "System": SYSTEM, "Exports": [{}], "User": {"User.bIsFrontEnd": True}}}, root)
     check("own: system", root.get("mp_level_system"), SYSTEM)
     check("own: user", root.get("User.bIsFrontEnd"), True)
     check("own: piece hidden", piece.hide_render, True)
+    check("own: start at the current frame", root.get("Start Frame"), 112)
+    check("own: loops", root.get("Loop"), True)
+    # an emote's: its own start, played at its notifies (no loop)
+    emote = bpy.data.objects.new("NS_Emote", None)
+    ctx.collection.objects.link(emote)
+    effects.finish(ctx, {"MPEffect": {"Kind": "System", "System": SYSTEM, "Exports": [{}], "Start": 40, "Repeats": [0, 30], "Lengths": [20, 20]}}, emote)
+    check("emote: start", emote.get("Start Frame"), 40)
+    check("emote: no loop", emote.get("Loop"), False)
+    # a character's (settled later): left to UE's defaults
+    ctx.mp_deferred_effects = []
+    worn = bpy.data.objects.new("NS_Worn", None)
+    ctx.collection.objects.link(worn)
+    effects.finish(ctx, {"MPEffect": {"Kind": "System", "System": SYSTEM, "Exports": [{}]}}, worn)
+    check("worn: no start", "Start Frame" in worn, False)
 
 
 placed()
