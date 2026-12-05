@@ -4,6 +4,7 @@ the game's material; Blender-only work (graph translation, textures, effect repl
 skipped. Off (the default): the full import, as Cycles, Eevee, baking and imports without UE need."""
 import json
 import os
+import sys
 
 import bpy
 
@@ -22,6 +23,17 @@ GREY = (0.5, 0.5, 0.5, 1.0)
 
 def on(context):
     return bool((getattr(context, "options", None) or {}).get(OPTION))
+
+
+def prefetch_ue(paths):
+    """Lets a running UE bridge start rebuilding the import's materials now (its add-on's prefetch.send)."""
+    for name, module in list(sys.modules.items()):
+        if name.split(".")[-1] == "ue_bridge" and hasattr(getattr(module, "prefetch", None), "send"):
+            try:
+                return module.prefetch.send(paths)
+            except Exception:   # never fails an import
+                return 0
+    return 0
 
 
 # what a Bridge import takes from FP's shader library (fortnite_porting_materials.blend): the geometry groups hiding the
