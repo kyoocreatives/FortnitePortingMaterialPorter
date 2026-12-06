@@ -382,7 +382,7 @@ def _bridge_one(context, entry):
         obj["mp_hidden"] = 1.0
     if entry.get("MPLayer"):
         obj["mp_layer"] = str(entry["MPLayer"])
-    actor = getattr(obj, "ue_bridge_actor", None)     # the UE bridge add-on's own settings, when it is enabled
+    actor = getattr(obj, "ue_bridge_actor", None)     # an Unreal render add-on's settings, when one is enabled
     if actor is not None:
         actor.kind = 'DECAL'
         actor.material = mat

@@ -1,4 +1,4 @@
-"""Bridge import: for scenes the UE render bridge draws, where UE rebuilds the exact
+"""Bridge import: for scenes rendered in Unreal, where UE rebuilds the exact
 materials and runs the effects, cloth and sky. Each slot gets a flat preview material carrying what the bridge needs to find
 the game's material; Blender-only work (graph translation, textures, effect replay, cloth, sky) is
 skipped. Off (the default): the full import, as Cycles, Eevee, baking and imports without UE need."""

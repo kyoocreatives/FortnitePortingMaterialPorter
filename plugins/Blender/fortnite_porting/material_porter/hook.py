@@ -539,7 +539,7 @@ def build_exact(context, material_data, texture_data=None, override_parameters=N
                 for name, v in values.items():
                     if name in n.inputs:
                         n.inputs[name].default_value = v
-    # what the UE render bridge reads to rebuild it there (bridge_import)
+    # what an Unreal renderer reads to rebuild it there (bridge_import)
     mat[bridge_import.KEY_MASTER] = str(entry.get("master") or "")
     mat[bridge_import.KEY_PARAMS] = bridge_import.params_json(overlay)
     if material_data.get("MPOutline"):
