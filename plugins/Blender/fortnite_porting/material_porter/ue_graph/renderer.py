@@ -7,6 +7,8 @@ from .core import (Attrs, NORMAL_PASS, PIXEL_NORMAL, TABLE, TexRef, Val, WATER_D
 
 
 class RendererMixin:
+    scene_pass = False      # SceneColor reads 1 (Translator.emissive_per_scene), else black
+
     def reflection(self, n=None):
         """reflect(-C, N) = 2 (N . C) N - C, N the pixel normal by default."""
         n = self.pixel_normal() if n is None else self.as3(n)
@@ -260,6 +262,8 @@ class RendererMixin:
             # the scene behind the water: its depth along this pixel's view ray
             return self.binop('ADD', self.pixel_depth(), self.water_path(), label="scene depth without water")
         if t == "SceneColor":
+            if self.scene_pass:
+                return self.const((1.0, 1.0, 1.0), 3)
             return self.stand_in("SceneColor as black", self.const((0.0, 0.0, 0.0), 3))
         if t == "SceneTexture":
             if out in (1, 2):

@@ -23,7 +23,7 @@ KEY_PATH = "mp_path"      # game object the material translates
 KEY_SWITCHES = "mp_switches"      # the material's static switches as built, {name: on} (JSON): the panel's features
 KEY_MAPS = "mp_map_textures"      # map-wide textures found on a custom landscape, {parameter: {texture, rects}} (JSON)
 KEY_REV = "mp_rev"        # build revision that made it (older ones are rebuilt, not reused)
-BUILD_REVISION = 98  # bump when a builder change should rebuild existing materials
+BUILD_REVISION = 99  # bump when a builder change should rebuild existing materials
 KEY_REPLACES = "mp_replaces"
 KEY_FP = "mp_fp"          # function group fingerprint, for sharing groups
 KEY_VARIANT = "mp_variant"  # hash of a style's parameter values over the instance
@@ -200,7 +200,9 @@ def assemble(tr, mat, a, s):
         elif blend in TRANSLUCENT:
             mat.surface_render_method = 'BLENDED'
             _see_through_shadows(mat)
-            if shading == "MSM_Unlit":
+            if shading == "MSM_Unlit" and "SceneBehind" in a:
+                surface = _scene_behind(tr, emissive, a["Opacity"], a["SceneBehind"])
+            elif shading == "MSM_Unlit":
                 surface = _with_alpha(tr, surface, a["Opacity"])
             else:
                 link(a["Opacity"], "Alpha")
@@ -529,6 +531,20 @@ def _water(tr, mat, a, bsdf, normal, out):
         mat.use_raytrace_refraction = True
     mat[KEY_WATER] = 1
     return surface
+
+
+def _scene_behind(tr, emissive, alpha, k):
+    """Unlit translucency whose Emissive is E + k * SceneColor: the scene behind shows through at
+    1 - alpha + alpha * k, over alpha * E."""
+    tp = tr.node("ShaderNodeBsdfTransparent", "scene behind")
+    tr.link(tr.vmath('MULTIPLY_ADD', k, tr.as3(alpha), tr.as3(tr.math('SUBTRACT', tr.const(1.0), alpha)), out_w=3),
+            tp.inputs["Color"])
+    em = tr.node("ShaderNodeEmission", "unlit")
+    tr.link(tr.binop('MULTIPLY', tr.as3(emissive), tr.as3(alpha)), em.inputs["Color"])
+    add = tr.node("ShaderNodeAddShader", "over the scene")
+    tr.L.new(tp.outputs[0], add.inputs[0])
+    tr.L.new(em.outputs[0], add.inputs[1])
+    return Val(add.outputs[0], 3)
 
 
 def _with_alpha(tr, surface, alpha):
@@ -1231,6 +1247,13 @@ def build_one(entry, app, objects=(), make_env=None):
     # thickened towards the camera, a mesh bent along a spline)
     names = CARRIED + ("WorldPositionOffset",) if entry.get("particle") or entry.get("moves") or entry.get("folds") else CARRIED
     vals = tr.material_attributes(app.local(entry["graph"]), names)
+    st = settings(entry)
+    if st["shading"] == "MSM_Unlit" and st["blend"] in TRANSLUCENT:
+        lit = tr.emissive_per_scene(app.local(entry["graph"]))
+        if lit is not None:
+            with tr.at("Scene behind"):
+                vals["SceneBehind"] = tr.binop('SUBTRACT', tr.as3(lit), tr.as3(vals["EmissiveColor"]),
+                                               label="emissive per scene colour")
     # UE clamps emissive at 0 unless bAllowNegativeEmissiveColor is set; a negative glow
     # (a weapon's time-of-day emissive, -5 by day: Bonerattler SMG) lost its colour here, turning green into magenta
     emissive = vals.get("EmissiveColor")
@@ -1238,7 +1261,7 @@ def build_one(entry, app, objects=(), make_env=None):
             and not (emissive.const and min(_comps(emissive.s)[:3]) >= 0.0):
         with tr.at("Output"):
             vals["EmissiveColor"] = tr.vmath('MAXIMUM', tr.as3(emissive), tr.const((0.0, 0.0, 0.0), 3), out_w=3)
-    assemble(tr, mat, vals, settings(entry))
+    assemble(tr, mat, vals, st)
     _rvt_output(tr, entry, vals)
     tr.placing.place()
     recorded = twins.prepare(tr)
