@@ -25,6 +25,8 @@ public sealed class Bridge : IDisposable
     public int Port { get; private set; }
     /// <summary>Routes added by the host: (route, query) -> answer, or null for none.</summary>
     public Func<string, System.Collections.Specialized.NameValueCollection, Task<object>> Extra { get; set; }
+    /// <summary>The host's refusal of a request: (route, User-Agent) -> why, or null to answer it (403 otherwise).</summary>
+    public Func<string, string, string> Refuse { get; set; }
 
     public Bridge(GameContext game, MaterialService materials)
     {
@@ -57,6 +59,11 @@ public sealed class Bridge : IDisposable
         var q = ctx.Request.QueryString;
         var route = ctx.Request.Url?.AbsolutePath.Trim('/') ?? "";
         var path = q["path"];
+        if (Refuse?.Invoke(route, ctx.Request.UserAgent ?? "") is { } refused)
+        {
+            await Send(ctx, 403, new { error = refused });
+            return;
+        }
         if (route == "file")
         {
             await SendFile(ctx, path);
@@ -92,6 +99,11 @@ public sealed class Bridge : IDisposable
             result = new { error = e.Message };
             Log?.Invoke($"{route} {ShortName(path)}: {e.Message}");
         }
+        await Send(ctx, status, result);
+    }
+
+    static async Task Send(HttpListenerContext ctx, int status, object result)
+    {
         var bytes = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(result));
         ctx.Response.StatusCode = status;
         ctx.Response.ContentType = "application/json";

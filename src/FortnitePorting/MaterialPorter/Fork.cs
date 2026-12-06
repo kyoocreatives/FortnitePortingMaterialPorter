@@ -108,10 +108,11 @@ public static partial class Fork
     public const bool TimeOfDayExport = false;
 #endif
 
-    /// <summary>Bridge Import: only with the owner's private overlay; otherwise the setting is hidden and always off.</summary>
+    /// <summary>Unreal render bridge (Bridge Import, the routes its UE plugins and add-on call): with the owner's Discord role
+    /// (UefnAccess, the UEFN role), or always with the owner's private overlay.</summary>
 #if MP_UE_BRIDGE
-    public const bool BridgeImport = true;
+    public static bool UeBridge => true;
 #else
-    public const bool BridgeImport = false;
+    public static bool UeBridge => UefnAccess.Granted;
 #endif
 }
