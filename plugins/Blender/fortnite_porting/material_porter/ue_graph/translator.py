@@ -10,6 +10,7 @@ from .core import (
     Attrs,
     CARRIED,
     NORMAL_PASS,
+    SCENE_PASS,
     PIN_ATTRIBUTE,
     PIXEL_NORMAL,
     SECTION_KEY,
@@ -38,12 +39,14 @@ from .renderer import RendererMixin
 from .custom import CustomMixin
 from .textures import TexturesMixin
 from .functions import FunctionsMixin
+from .substrate import FRONT_ATTRIBUTES, SubstrateMixin, front_material
 
 # expressions with RGB, R, G, B, A, RGBA outputs whose channels come from the wire's mask
 MASKED_OUTPUTS = {"TextureSample", "TextureSampleParameter2D", "TextureSampleParameterCube",
                   "TextureSampleParameter2DArray", "VectorParameter", "DoubleVectorParameter", "VertexColor"}
 
-class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, RendererMixin, CustomMixin, TexturesMixin, FunctionsMixin):
+class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, RendererMixin, CustomMixin, TexturesMixin, FunctionsMixin,
+                 SubstrateMixin):
     def __init__(self, tree, env, x0=0, y0=0, parent=None):
         self.tree, self.env = tree, env
         self.N, self.L = tree.nodes, tree.links
@@ -478,6 +481,10 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
             self.rvt_output = None
         else:
             self.env.writes_rvt = True     # (its functions' samples too: no baked lookup of itself)
+        # a Substrate material: its FrontMaterial is Material Attributes (substrate.py) beside its own pins
+        front = None if linked(pins.get("MaterialAttributes")) else front_material(pins)
+        if front is not None:
+            pins = dict(pins, MaterialAttributes=front)
         if linked(pins.get("MaterialAttributes")):
             v = self.input(g, pins["MaterialAttributes"], {}, None)
             attrs = v.s if v is not None and isinstance(v.s, Attrs) else Attrs()
@@ -489,7 +496,8 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
                     nv = self.input(g, pins["MaterialAttributes"], {"_id": PIXEL_NORMAL}, None)
                     return (nv.s if nv is not None and isinstance(nv.s, Attrs) else Attrs()).get("Normal")
             self._normal_src = normal
-            out = {n: attrs.get(n) for n in names}
+            out = {n: attrs.get(n) if front is None or n in FRONT_ATTRIBUTES else self.pin_value(g, pins, n)
+                   for n in names}
             out.update(self.water_outputs(g))
             self.prune_unused()
             return out
@@ -500,10 +508,34 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
                 return self.input(g, pins[npin], {"_id": PIXEL_NORMAL}, None)
         self._normal_src = normal if npin else (lambda: None)
         for n in names:
-            pin = next((k for k, a in PIN_ATTRIBUTE.items() if a == n and linked(pins.get(k))), None)
-            out[n] = self.input(g, pins[pin], {}, None) if pin else self.pin_constant(pins.get(n), n) or attribute_default(n)
+            out[n] = self.pin_value(g, pins, n)
         out.update(self.water_outputs(g))
         return out
+
+    def pin_value(self, g, pins, n):
+        """Attribute n from the root's own output pin: linked, typed in, else UE's default."""
+        pin = next((k for k, a in PIN_ATTRIBUTE.items() if a == n and linked(pins.get(k))), None)
+        return self.input(g, pins[pin], {}, None) if pin else self.pin_constant(pins.get(n), n) or attribute_default(n)
+
+    def emissive_per_scene(self, path):
+        """What Emissive gains per unit of SceneColor, or None when the material's own graph reads none. Emissive
+        is linear in it (an eye shell blurs the eye behind into its emissive): a second pass with SceneColor 1, less
+        the first. A function's SceneColor stays black (its group is the first pass's)."""
+        g = self.graph(path)
+        if not any(T(x) == "SceneColor" for x in g.o):
+            return None
+        pins = (g.editor_data() or {}).get("Properties") or {}
+        front = None if linked(pins.get("MaterialAttributes")) else front_material(pins)
+        ma = front or pins.get("MaterialAttributes")
+        saved, self.section, self.scene_pass = self.section, [SCENE_PASS], True
+        try:
+            if linked(ma):
+                v = self.input(g, ma, {"_id": SCENE_PASS}, None)
+                return (v.s if v is not None and isinstance(v.s, Attrs) else Attrs()).get("EmissiveColor")
+            pin = next((k for k, a in PIN_ATTRIBUTE.items() if a == "EmissiveColor" and linked(pins.get(k))), None)
+            return self.input(g, pins[pin], {"_id": SCENE_PASS}, None) if pin else None
+        finally:
+            self.section, self.scene_pass = saved, False
 
     # pins UE never takes an inline constant for (CompileWithDefault, MIR's root node)
     NO_PIN_CONSTANT = ("Normal", "Tangent", "WorldPositionOffset", "Anisotropy", "PixelDepthOffset", "Displacement")
@@ -923,7 +955,7 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
         if t == "MaterialFunctionCall":
             return self.call(g, x, out, scope)
         for handler in (self.evaluate_static, self.evaluate_attributes, self.evaluate_math, self.evaluate_geometry,
-                        self.evaluate_renderer):
+                        self.evaluate_renderer, self.evaluate_substrate):
             v = handler(g, x, t, out, scope, p, P)
             if v is not None:
                 return v

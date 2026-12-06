@@ -575,6 +575,7 @@ def load_graph(path):
 
 PIXEL_NORMAL = "PixelNormalWS"     # a function group's PixelNormalWS input (env.group_input fills it)
 NORMAL_PASS = "Normal pass"        # the frame the Normal's own pass is made in (Translator.normal_pass)
+SCENE_PASS = "Scene behind"        # the frame of Emissive with SceneColor 1 (Translator.emissive_per_scene)
 
 
 def comps3(s):
