@@ -49,6 +49,31 @@ def white_colors(me):
     a.data.foreach_set("color", [1.0] * (4 * len(me.loops)))
 
 
+def override_colors(me, colors):
+    """A component's OverrideVertexColors (per-vertex RGBA bytes) as COL0: UE draws them instead of the mesh's
+    own, and the exact materials and the UE bridge read COL0."""
+    if not colors or not len(me.loops):
+        return
+    rgba = np.array(colors, dtype=np.float32) / 255.0
+    corner_vert = np.empty(len(me.loops), dtype=np.int32)
+    me.loops.foreach_get("vertex_index", corner_vert)
+    old = me.color_attributes.get("COL0")
+    base = np.ones((len(me.loops), 4), dtype=np.float32)
+    if old is not None and old.domain == 'CORNER':
+        old.data.foreach_get("color", base.ravel())
+    elif old is not None and old.domain == 'POINT':
+        per_vert = np.empty((len(me.vertices), 4), dtype=np.float32)
+        old.data.foreach_get("color", per_vert.ravel())
+        base = per_vert[corner_vert]
+    inside = corner_vert < len(rgba)
+    base[inside] = rgba[corner_vert[inside]]
+    if old is not None:
+        me.color_attributes.remove(old)
+    a = me.color_attributes.new("COL0", 'FLOAT_COLOR', 'CORNER')
+    a.data.foreach_set("color", base.ravel())
+    me.color_attributes.active_color = a
+
+
 def spline_bend(me, sp, scale=0.01):
     """Copy of a mesh bent like USplineMeshComponent::CalcSliceTransform.
 

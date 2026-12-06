@@ -203,6 +203,7 @@ class MeshImportContext(LightImportMixin):     # MP: spot and rect lights
                         
                     color = color_data[vertex_index]
                     vertex_color.data[loop_index].color = color[0] / 255, color[1] / 255, color[2] / 255, color[3] / 255
+            mp.override_colors(imported_mesh.data, color_data)     # MP
 
         # Only add preskinned attributes if they don't already exist
         if imported_mesh is not None and imported_mesh.data.attributes.get("PS_LOCAL_POSITION") is None:

@@ -22,6 +22,11 @@ def import_mesh_file(options, path):
     return import_exact_colors(options, path)
 
 
+def override_colors(me, colors):
+    from .meshes import override_colors as write
+    write(me, colors)
+
+
 def after_meshes(ctx):
     progress.actors_done(ctx)
 
