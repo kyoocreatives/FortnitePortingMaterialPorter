@@ -582,6 +582,10 @@ public partial class MaterialPorterService
         }
         if (route == "fork-dump")
         {
+            // text=1: a plain file's text (configs: DefaultEngine.ini)
+            if (query["text"] == "1")
+                return new JValue(System.Text.Encoding.UTF8.GetString(await ((global::CUE4Parse.FileProvider.AbstractFileProvider) Game.Provider)
+                    .SaveAssetAsync(query["path"] ?? throw new ArgumentException("path missing"))));
             // A package's exports (name, type, outer, properties) as CUE4Parse reads them; full=1: each export as CUE4Parse
             // writes it (including what it reads outside the properties, e.g. a material's cached data);
             // game=<EGame> reads with that Unreal version instead (put back after).
