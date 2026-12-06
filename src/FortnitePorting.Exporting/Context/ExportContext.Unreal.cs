@@ -291,7 +291,8 @@ public partial class ExportContext
         {
             objects.AddRangeIfNotNull(Actor(classDefaultObject!, loadTemplate: false));
         }
-        
+        ShadowThroughProxies(objects);     // MP
+
         return objects;
     }
 

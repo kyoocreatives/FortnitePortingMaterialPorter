@@ -179,6 +179,7 @@ public partial class ExportContext
 
         var exportMesh = meshComponent is USplineMeshComponent splineComp ? MeshComponent(splineComp) : Mesh(mesh);
         if (exportMesh is null) return null;
+        exportMesh = MarkShadowProxy(exportMesh, meshComponent);     // MP
         
         SetMeshComponentTransforms(exportMesh, meshComponent);
 
