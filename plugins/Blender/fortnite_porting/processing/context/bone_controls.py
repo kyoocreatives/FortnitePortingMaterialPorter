@@ -1,6 +1,9 @@
-"""The small skeletal controls that follow a RigidBody node in Fortnite's anim blueprints: Constraint (a bone pulled
-toward weighted targets with their reference-pose offsets) and ModifyBone (translation and rotation set or added in a
-chosen space), as the engine evaluates them. Same interface as the other replayed nodes; scale is not carried."""
+"""The small skeletal controls in Fortnite's anim blueprints, after a RigidBody node or alone as an outfit's pose
+correctives: Constraint (a bone pulled toward weighted targets with their reference-pose offsets), ModifyBone
+(translation and rotation set or added in a chosen space), LookAt (a bone's axis turned toward a bone) and CopyBone
+(component space), as the engine evaluates them. Same interface as the other replayed nodes; scale is not carried."""
+import math
+
 from mathutils import Quaternion, Vector
 
 from ...logger import Log
@@ -55,9 +58,13 @@ class BoneControl:
                 self.data.append((setup, weight, offset))
         if node["kind"] == "modify_bone" and node["scale_mode"] != "Ignore":
             Log.info("    dynamics: %s's scale change is not replayed" % node["bone"])
+        if node["kind"] == "look_at" and (node.get("socket") or node["interp_time"] > 0.0):
+            Log.info("    dynamics: %s's look-at socket or easing is not replayed" % node["bone"])
+        if node["kind"] == "copy_bone" and (node["scale"] or node["space"] not in ("ComponentSpace", "WorldSpace")):
+            Log.info("    dynamics: %s's copy is replayed in component space, without scale" % node["bone"])
 
     def bones(self):
-        extra = [s["target"] for s in self.node.get("setups", [])]
+        extra = [s["target"] for s in self.node.get("setups", [])] + [self.node.get("target"), self.node.get("source")]
         parent = self.parent_of.get(self.node["bone"])
         return [self.node["bone"]] + [b for b in extra if b] + ([parent] if parent else [])
 
@@ -68,9 +75,43 @@ class BoneControl:
         bone = self.node["bone"]
         if bone not in cs:
             return {}
-        if self.node["kind"] == "constraint":
+        kind = self.node["kind"]
+        if kind == "constraint":
             return self._constraint(cs, bone)
+        if kind == "look_at":
+            return {bone: self._look_at(cs, bone)}
+        if kind == "copy_bone":
+            return self._copy(cs, bone)
         return {bone: self._modify(cs, bone)}
+
+    def _look_at(self, cs, bone):
+        """The engine's SolveAim: the shortest turn taking the look-at axis onto the target, clamped, kept off the
+        look-up axis when it has one."""
+        n, (q, p) = self.node, cs[bone]
+        target = cs.get(n.get("target"))
+        point = target[1] + target[0] @ Vector(n["location"]) if target else Vector(n["location"])
+        axis = lambda a: (q @ Vector(a["axis"]) if a["local"] else Vector(a["axis"])).normalized()  # noqa: E731
+        aim, to = axis(n["axis"]), (point - p)
+        if aim.length < 1e-8 or to.length < 1e-8:
+            return q, p
+        to.normalize()
+        clamp = math.radians(min(n["clamp"], 180.0))
+        if n["clamp"] > ZERO_WEIGHT:
+            angle = math.acos(max(-1.0, min(1.0, aim.dot(to))))
+            if angle > clamp:
+                to = (aim + (to - aim) * (clamp / angle)).normalized()
+        if n["use_up"]:
+            up = axis(n["up_axis"])
+            to = (to - up * to.dot(up)).normalized()
+        return aim.rotation_difference(to) @ q, p
+
+    def _copy(self, cs, bone):
+        n = self.node
+        if n["source"] not in cs:
+            return {}
+        q, p = cs[bone]
+        sq, sp = cs[n["source"]]
+        return {bone: (sq if n["rotation"] else q, sp.copy() if n["translation"] else p)}
 
     def _constraint(self, cs, bone):
         parents, moves, turns = [], [], []

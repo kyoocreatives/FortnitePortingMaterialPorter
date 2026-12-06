@@ -51,8 +51,8 @@ def _node(n, parent_of, bones, unit, state=None):
         from .rig_node import RigNode
         rest = {b.name: to_game(b.matrix_local, ue_offset(b), unit) for b in bones}
         return RigNode(n, parent_of, rest, state)
-    if n["bone"] not in bones:
-        return None
+    if n["bone"] not in bones or kind == "two_bone_ik" or n.get("alpha_curve"):
+        return None             # no two-bone IK here, nor the animation curves an alpha follows
     named = [n["bone"]] + [s["target"] for s in n.get("setups", []) if s["target"] in bones]
     rest = {b: to_game(bones[b].matrix_local, ue_offset(bones[b]), unit) for b in named}
     return BoneControl(n, parent_of, rest)
