@@ -79,6 +79,7 @@ public partial class MaterialPorterService : IService
             _bridge = new Bridge(Game, Materials);
             _bridge.Log += message => Log.Information("[Material Porter] {Message}", message);
             _bridge.Extra = ExtraRouteAsync;
+            _bridge.Refuse = UeBridgeRefusal;
             _bridge.Start(Port);
             Log.Information("[Material Porter] exact materials served on localhost:{Port} ({Build})", Port, Game.BuildVersion);
             // Exact materials are translated from the masters' editor graphs (<master>.o.uasset), which only an install with
@@ -313,6 +314,15 @@ public partial class MaterialPorterService : IService
         var name = hasObjectName ? bodyObjectPath[(dot + 1)..] : bodyObjectPath.Split('/').Last();
         return await new Cars(Game.Provider).PlanAsync(package, name, skins, wheels, picks);
     }
+    // The Unreal render bridge (its UE plugins and Blender add-on say "UEBridge" in their User-Agent; effect-export and
+    // asset-dump are its own routes) needs the Discord role, as UEFN does.
+    private static string? UeBridgeRefusal(string route, string userAgent)
+    {
+        if (!userAgent.StartsWith("UEBridge") && route is not ("effect-export" or "asset-dump")) return null;
+        if (Fork.UeBridge) return null;
+        return "the Unreal render bridge needs access: sign in with Discord in FortnitePorting MP's settings (needs the role), then restart it";
+    }
+
     private async Task<object?> ExtraRouteAsync(string route, NameValueCollection query)
     {
         // what this build does: the Material Fixer shows island recovery only where islands are

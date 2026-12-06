@@ -8,7 +8,7 @@
              x:DataType="settings:ApplicationSettingsViewModel">
     <StackPanel Spacing="{ext:Space 1}">
     <controls:SettingsItem Title="Discord"
-                           Description="Sign in with your Discord account."
+                           Description="Sign in with your Discord account: UEFN islands and the Unreal render bridge need the role."
                            IsVisible="{Binding ShowUefnSignIn}">
         <controls:SettingsItem.Footer>
             <StackPanel Orientation="Horizontal" Spacing="8">

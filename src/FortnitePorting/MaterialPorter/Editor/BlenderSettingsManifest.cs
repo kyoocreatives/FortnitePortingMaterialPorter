@@ -105,7 +105,7 @@ public static class BlenderSettingsManifest
     private static object? Field(Row row)
     {
         if (Model.GetType().GetProperty(row.Property) is not { } property) return null;     // a setting this build doesn't have
-        if (row.Property == "BridgeImport" && !Fork.BridgeImport) return null;     // owner builds only
+        if (row.Property == "BridgeImport" && !Fork.UeBridge) return null;     // with UE Bridge access only
         var type = property.PropertyType;
         var value = property.GetValue(Model);
         var kind = type == typeof(bool) ? "bool" : type.IsEnum ? "enum" : type == typeof(int) ? "int"
