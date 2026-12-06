@@ -328,6 +328,8 @@ public sealed class MapReader
         // a building's skin: texture data by layer, on its main mesh
         var mainName = RefChain(actor, "StaticMeshComponent")?.Name ?? rootName;
         var (skin, skinMaterial, skinTints) = TextureData(actor);
+        // an actor with a shadow proxy casts its shadow through the proxy only (the tree itself casts none)
+        var hasShadowProxy = comps.Any(x => x.ExportType.StartsWith("ShadowProxy", StringComparison.Ordinal));
 
         foreach (var c in comps)
         {
@@ -409,7 +411,7 @@ public sealed class MapReader
                 cpd = all;
             }
             var world = ctx.World(c, root);
-            var castShadow = shadowProxy || Prop(c, "CastShadow", true) && (Prop(c, "bCastDynamicShadow", true) || Prop(c, "bCastStaticShadow", true));
+            var castShadow = shadowProxy || !hasShadowProxy && Prop(c, "CastShadow", true) && (Prop(c, "bCastDynamicShadow", true) || Prop(c, "bCastStaticShadow", true));
 
             if (c is UInstancedStaticMeshComponent ism)
             {
