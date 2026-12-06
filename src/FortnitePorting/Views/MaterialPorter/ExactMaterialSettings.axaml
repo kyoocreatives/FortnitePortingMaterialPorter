@@ -20,8 +20,8 @@
                 <ToggleSwitch IsChecked="{Binding RimLight}"/>
             </controls:SettingsItem.Footer>
         </controls:SettingsItem>
-        <controls:SettingsItem Title="Bridge Import"
-                               Description="For scenes the UE render bridge draws: each material is a flat preview carrying its game path and values, and textures, effect replays, cloth, MetaHuman face drivers and the sky aren't built in Blender. Convert to Exact Materials builds the real ones later.">
+        <controls:SettingsItem Title="Bridge Import" IsVisible="{Binding BridgeImportAvailable}"
+                               Description="For scenes rendered in Unreal: each material is a flat preview carrying its game path and values, and textures, effect replays, cloth, MetaHuman face drivers and the sky aren't built in Blender. Convert to Exact Materials builds the real ones later.">
             <controls:SettingsItem.Footer>
                 <ToggleSwitch IsChecked="{Binding BridgeImport}"/>
             </controls:SettingsItem.Footer>

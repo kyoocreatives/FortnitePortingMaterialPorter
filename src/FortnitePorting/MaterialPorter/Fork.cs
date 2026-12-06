@@ -107,4 +107,11 @@ public static partial class Fork
 #else
     public const bool TimeOfDayExport = false;
 #endif
+
+    /// <summary>Bridge Import: only with the owner's private overlay; otherwise the setting is hidden and always off.</summary>
+#if MP_UE_BRIDGE
+    public const bool BridgeImport = true;
+#else
+    public const bool BridgeImport = false;
+#endif
 }

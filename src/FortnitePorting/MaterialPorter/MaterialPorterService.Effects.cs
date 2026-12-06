@@ -12,7 +12,7 @@ using Newtonsoft.Json.Linq;
 
 namespace FortnitePorting.MaterialPorter;
 
-// The UE render bridge's effects (its add-on's fx_sync): one Niagara system's replay program by object path.
+// Effects for an Unreal renderer: one Niagara system's replay program by object path.
 //   effect-export?path=/Game/.../NS_X.NS_X   {MetaData: {Version}, Exports: [{Name, Meshes: [{Name, MPEffect: {Kind, Exports, Fields}}]}]}
 // The same payload an Effect export carries (fork-export-asset?type=Effect, browse-export), read straight from the
 // package: no Effects listing (browse-export needs the system listed in the Effects tab, which skin effects aren't in a

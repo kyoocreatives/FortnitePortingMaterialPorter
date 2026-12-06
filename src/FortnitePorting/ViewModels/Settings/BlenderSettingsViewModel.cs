@@ -42,7 +42,8 @@ public partial class BlenderSettingsViewModel : BaseExportSettings
     [ObservableProperty] private bool _preferFPShaders = false;
     // MP: the character materials' rim light (baseBrightness), off by default
     [ObservableProperty] private bool _rimLight = false;
-    [ObservableProperty] private bool _bridgeImport = false;     // MP: light previews for scenes UE renders (material_porter/bridge_import.py)
+    [ObservableProperty] private bool _bridgeImport = false;     // MP: light previews (material_porter/bridge_import.py), owner builds only
+    [Newtonsoft.Json.JsonIgnore] public bool BridgeImportAvailable => MaterialPorter.Fork.BridgeImport;
     // MP: exact materials' subsurface: skin amount (x the game's), base amount over a whole cosmetic, distance (x the
     // game's), how much of the profile's colour the scattering keeps; shell fur has its own amount and distance
     [ObservableProperty] private float _subsurfaceIntensity = 1.0f;
@@ -66,7 +67,7 @@ public partial class BlenderSettingsViewModel : BaseExportSettings
         settings.MeshFormat = EMeshFormat.UEFormat;
         settings.MeshQuality = EMeshQuality.All;
         settings.MapTextureSizeByObject = MapTextureSizeByObject;     // MP
-        settings.BridgeImport = BridgeImport;     // MP
+        settings.BridgeImport = BridgeImport && MaterialPorter.Fork.BridgeImport;     // MP
         return settings;
     }
 }

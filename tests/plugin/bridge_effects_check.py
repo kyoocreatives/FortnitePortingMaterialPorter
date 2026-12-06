@@ -1,4 +1,4 @@
-"""Checks a Bridge import's effects as the UE render bridge reads them: a placed effect (a level's or a blueprint prop's)
+"""Checks a Bridge import's effects as an Unreal renderer reads them: a placed effect (a level's or a blueprint prop's)
 keeps its system, user parameters, scale and its mesh renderers' pieces (hidden, tagged by emitter/renderer/index); an
 effect exported on its own (Effects page, contrail) carries its system path.
 
