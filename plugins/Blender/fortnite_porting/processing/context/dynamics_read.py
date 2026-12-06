@@ -148,7 +148,7 @@ def constraint(p):
               for c in p.get("ConstraintSetup") or []]
     weights = [float(w) for w in p.get("ConstraintWeights") or []]
     return {"kind": "constraint", "bone": _bone(p.get("BoneToModify")), "setups": setups,
-            "weights": weights + [0.0] * (len(setups) - len(weights)), "alpha": float(p.get("Alpha", 1.0))}
+            "weights": weights + [0.0] * (len(setups) - len(weights)), **_alpha(p)}
 
 
 def modify_bone(p):
@@ -156,17 +156,78 @@ def modify_bone(p):
     rot = p.get("Rotation") or {}
     out = {"kind": "modify_bone", "bone": _bone(p.get("BoneToModify")), "translation": _vec(p.get("Translation")),
            "rotation": [float(rot.get("Pitch", 0.0)), float(rot.get("Yaw", 0.0)), float(rot.get("Roll", 0.0))],
-           "scale": _vec(p.get("Scale"), (1.0, 1.0, 1.0)), "alpha": float(p.get("Alpha", 1.0))}
+           "scale": _vec(p.get("Scale"), (1.0, 1.0, 1.0)), **_alpha(p)}
     for k in ("Translation", "Rotation", "Scale"):
         out[k.lower() + "_mode"] = _enum(p.get(k + "Mode"), "BMM_Ignore").replace("BMM_", "")
         out[k.lower() + "_space"] = _enum(p.get(k + "Space"), "BCS_ComponentSpace").replace("BCS_", "")
     return out
 
 
+def _alpha(p):
+    """A control's alpha: its float, or the animation curve or bool driving it (kept by name: no curve here)."""
+    out = {"alpha": float(p.get("Alpha", 1.0))}
+    kind = _enum(p.get("AlphaInputType"), "Float")
+    if kind.endswith("Curve") and p.get("AlphaCurveName") not in (None, "None"):
+        out["alpha_curve"] = p["AlphaCurveName"]
+    elif kind.endswith("Bool"):
+        out["alpha"] = 1.0 if p.get("bAlphaBoolEnabled", True) else 0.0
+    return out
+
+
+def _target(t):
+    """A bone or socket target (FBoneSocketTarget)."""
+    t = t or {}
+    if t.get("bUseSocket"):
+        return {"socket": ((t.get("SocketReference") or {}).get("SocketName") or None)}
+    return {"bone": _bone(t.get("BoneReference"))}
+
+
+def _axis(a, default):
+    a = a or {}
+    return {"axis": _vec(a.get("Axis"), default), "local": bool(a.get("bInLocalSpace", True))}
+
+
+def look_at(p):
+    """A LookAt node: the bone turned so its look-at axis points at a bone, socket or location."""
+    target = _target(p.get("LookAtTarget"))
+    return dict(_alpha(p), kind="look_at", bone=_bone(p.get("BoneToModify")), target=target.get("bone"),
+                socket=target.get("socket"), location=_vec(p.get("LookAtLocation"), (100.0, 0.0, 0.0)),
+                axis=_axis(p.get("LookAt_Axis"), (1.0, 0.0, 0.0)), up_axis=_axis(p.get("LookUp_Axis"), (0.0, 0.0, 1.0)),
+                use_up=bool(p.get("bUseLookUpAxis", False)), clamp=float(p.get("LookAtClamp", 0.0)),
+                interpolation=_enum(p.get("InterpolationType"), "Linear"), interp_time=float(p.get("InterpolationTime", 0.0)),
+                interp_threshold=float(p.get("InterpolationTriggerThreashold", 0.0)))
+
+
+def copy_bone(p):
+    """A CopyBone node: a source bone's transform parts copied onto the bone in a chosen space."""
+    return dict(_alpha(p), kind="copy_bone", bone=_bone(p.get("TargetBone")), source=_bone(p.get("SourceBone")),
+                translation=bool(p.get("bCopyTranslation", False)), rotation=bool(p.get("bCopyRotation", False)),
+                scale=bool(p.get("bCopyScale", False)),
+                space=_enum(p.get("ControlSpace"), "BCS_ComponentSpace").replace("BCS_", ""))
+
+
+def two_bone_ik(p):
+    """A TwoBoneIK node: the end bone reaching its effector, the middle joint bent toward its joint target."""
+    effector, joint = _target(p.get("EffectorTarget")), _target(p.get("JointTarget"))
+    return dict(_alpha(p), kind="two_bone_ik", bone=_bone(p.get("IKBone")),
+                effector_space=_enum(p.get("EffectorLocationSpace"), "BCS_ComponentSpace").replace("BCS_", ""),
+                effector=_vec(p.get("EffectorLocation")), effector_bone=effector.get("bone"), effector_socket=effector.get("socket"),
+                joint_space=_enum(p.get("JointTargetLocationSpace"), "BCS_ComponentSpace").replace("BCS_", ""),
+                joint=_vec(p.get("JointTargetLocation")), joint_bone=joint.get("bone"), joint_socket=joint.get("socket"),
+                stretch=bool(p.get("bAllowStretching", False)), stretch_start=float(p.get("StartStretchRatio", 1.0)),
+                stretch_max=float(p.get("MaxStretchScale", 1.2)),
+                effector_rotation=bool(p.get("bTakeRotationFromEffectorSpace", False)),
+                keep_rotation=bool(p.get("bMaintainEffectorRelRot", False)), twist=bool(p.get("bAllowTwist", True)),
+                twist_axis=_axis(p.get("TwistAxis"), (1.0, 0.0, 0.0)))
+
+
 READERS = {"AnimGraphNode_AnimDynamics": lambda p, phys: dict(node(p), kind="anim_dynamics"),
            "AnimGraphNode_RigidBody": lambda p, phys: rigid(p, phys) if phys else None,
            "AnimGraphNode_Constraint": lambda p, phys: constraint(p),
            "AnimGraphNode_ModifyBone": lambda p, phys: modify_bone(p),
+           "AnimGraphNode_LookAt": lambda p, phys: look_at(p),
+           "AnimGraphNode_CopyBone": lambda p, phys: copy_bone(p),
+           "AnimGraphNode_TwoBoneIK": lambda p, phys: two_bone_ik(p),
            "AnimGraphNode_ControlRig": lambda p, program: control_rig(p, program)}
 
 
@@ -310,6 +371,10 @@ def _part(raw, physics=None, by_node=None, table=None, script=None, rig=None, cl
 
     bound, sources = _bound(cdo), _switch_sources(cdo)
     values = _by_state(script, table, cloth) if script is not None and (bound or sources) else {}
+    native = sorted({src for (_, prop), src in bound.items() if prop == "Alpha" and "." not in src and not src.startswith("!")
+                     and src not in props and not any(src in v for v in values.values())})
+    if native:      # set by the part's C++ anim instance (Wasabi's muscle flex): not in the cooked data
+        Log.info("    dynamics: alphas the game computes natively, left at 0: %s" % ", ".join(native))
     live = None
     if sources and values:      # the switches read the game's variables: every side runs in some state
         order, seen = walk(ALL)

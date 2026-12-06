@@ -123,11 +123,18 @@ public partial class ExportContext
             || !animClass.TryLoad(out UClass animBlueprint)
             || animBlueprint.ClassDefaultObject is not { } defaults
             || !defaults.TryLoad(out var animDefaults)
-            || !cloth && !animDefaults.Properties.Any(p => p.Name.Text.StartsWith("AnimGraphNode_AnimDynamics")
-                                                 || p.Name.Text.StartsWith("AnimGraphNode_RigidBody")))
+            || !cloth && !animDefaults.Properties.Any(p => ReplayedNodes.Any(p.Name.Text.StartsWith)))
             return null;
         return (animBlueprint, animDefaults);
     }
+
+    /// <summary>The anim graph nodes the plugin replays: simulations and the procedural controls some outfits correct
+    /// their pose with (Wasabi's muscles: ModifyBone, Constraint, LookAt only).</summary>
+    private static readonly string[] ReplayedNodes =
+    [
+        "AnimGraphNode_AnimDynamics", "AnimGraphNode_RigidBody", "AnimGraphNode_ModifyBone", "AnimGraphNode_Constraint",
+        "AnimGraphNode_LookAt", "AnimGraphNode_CopyBone", "AnimGraphNode_TwoBoneIK"
+    ];
 
     private string? DumpPackage(UObject asset, string suffix)
     {
