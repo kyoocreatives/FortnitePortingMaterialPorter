@@ -485,6 +485,32 @@ public partial class MaterialPorterService
                     exportType = (item as Models.Files.FlatItem)?.ExportType ?? (item as Models.Files.TreeItem)?.ExportType, menu = entries };
             });
         }
+        if (route == "fork-material-meshes")
+        {
+            // what Files > Export onto Mesh offers for the material in file= (FortniteGame/Content/...uasset)
+            var file = query["file"] ?? throw new ArgumentException("file missing");
+            var material = await Game.Provider.LoadPackageObjectAsync(Exporter.FixPath(file));
+            var watch = Stopwatch.StartNew();
+            var found = await MaterialMeshes.FindAsync(Game.Provider, file, material.GetPathName());
+            if (query["dialog"] != "1") return new { material = material.GetPathName(), seconds = watch.Elapsed.TotalSeconds, found };
+            // dialog=1: the menu's action itself, its dialog shot to path= and closed
+            var shown = AppServices.App.Lifetime.MainWindow!;
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                shown.WindowState = Avalonia.Controls.WindowState.Normal;
+                AppServices.Navigation.App.Open<Views.FilesView>();
+            });
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => AppServices.FilesVM.ExportMaterialOntoMesh(file));
+            await Task.Delay(1500);
+            return await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                if (query["path"] is { } shot) SaveShot(shown, shot);
+                var dialog = AppServices.Info.DialogQueue.Current;
+                var answer = new { found, dialog = dialog?.Title, dialog?.Message, buttons = dialog?.Buttons.Select(b => b.Text).ToArray() };
+                await AppServices.Info.DialogQueue.Close();
+                return answer;
+            });
+        }
         if (route == "fork-mem")
         {
             // the process's memory and the managed heap (gc=1: after a full compacting collection, what stays alive)
