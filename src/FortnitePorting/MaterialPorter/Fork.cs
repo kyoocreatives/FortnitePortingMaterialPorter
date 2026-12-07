@@ -104,8 +104,10 @@ public static partial class Fork
     /// <summary>Time of Day tab and export: with the owner's Discord role (UefnAccess, the UEFN role), or always with the
     /// owner's private overlay.</summary>
 #if MP_TIME_OF_DAY
+    public const bool TimeOfDayAlwaysOn = true;
     public static bool TimeOfDayExport => true;
 #else
+    public const bool TimeOfDayAlwaysOn = false;
     public static bool TimeOfDayExport => UefnAccess.Granted;
 #endif
 
