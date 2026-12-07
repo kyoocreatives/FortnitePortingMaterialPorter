@@ -613,7 +613,9 @@ public sealed class MaterialService
                 // 6: UEFN project textures with colour adjustments (only those were made wrong before)
                 var current = rec?.Version == TextureCacheVersion
                               || (rec?.Version == 5 && FortnitePorting.Exporting.MaterialPorter.TextureAdjustments.Of(tex) == null);
-                if (current && rec!.Texture != null && File.Exists(rec.Texture.File) && rec.Texture.Width >= full && !unpacked && !sliced)
+                // a float texture once cached as .hdr (no sign, no alpha): made again as .exr
+                var rgbe = rec?.Texture?.File?.EndsWith(".hdr") == true;
+                if (current && rec!.Texture != null && File.Exists(rec.Texture.File) && rec.Texture.Width >= full && !unpacked && !sliced && !rgbe)
                 {
                     Timing.Log($"texture {Bridge.ShortName(path)} (cached)", sw);
                     return Sampling(rec.Texture, tex);
@@ -687,7 +689,7 @@ public sealed class MaterialService
             var result = Sampling(new TextureFile
             {
                 File = file, Srgb = tex.SRGB, Width = ct.Width, Height = ct.Height, Kind = kind, Depth = depth,
-                Hdr = ext == "hdr",
+                Hdr = ext is "hdr" or "exr",
             }, tex);
             await File.WriteAllTextAsync(meta, JsonConvert.SerializeObject(new CachedTexture { Version = TextureCacheVersion, Texture = result }));
             Timing.Log($"texture {Bridge.ShortName(path)} {ct.Width}x{ct.Height} {ct.PixelFormat}: load {tLoad:0} decode {tDecode - tLoad:0} encode {tEncode - tDecode:0} ({data.Length / 1024} KB)", sw);
@@ -771,6 +773,7 @@ public sealed class MaterialService
             EPixelFormat.PF_B8G8R8A8 => SkiaSharp.SKColorType.Bgra8888,
             _ => SkiaSharp.SKColorType.Unknown,
         };
+        if (ExrWriter.Encode(ct) is { } exr) return (exr, "exr");
         if (type != SkiaSharp.SKColorType.Unknown && ct.Data != null && ct.Data.Length >= ct.Width * ct.Height * 4)
         {
             var info = new SkiaSharp.SKImageInfo(ct.Width, ct.Height, type, SkiaSharp.SKAlphaType.Unpremul);

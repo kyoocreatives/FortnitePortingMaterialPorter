@@ -209,6 +209,9 @@ class GeometryMixin:
             return self.shared("local position", lambda: self.from_blender(Val(n.outputs["Object"], 3), point=True))
         return self._hook("local_position", fallback)
 
+    def preskinned_normal(self):
+        return self.vmath('NORMALIZE', self.from_world(self.vertex_normal(), "local", False), out_w=3)
+
     def preskinned_position(self):
         """UE's PreSkinnedPosition: the vertex where it is before skinning, which an animation
         doesn't move (a LEGO face's prints are projected from it). An env that knows the rest
@@ -240,7 +243,7 @@ class GeometryMixin:
         if t == "PreSkinnedPosition":
             return self.preskinned_position()
         if t == "PreSkinnedNormal":
-            return self.vmath('NORMALIZE', self.from_world(self.vertex_normal(), "local", False), out_w=3)
+            return self.preskinned_normal()
         if t in ("PreSkinnedLocalBounds", "ObjectLocalBounds", "Bounds", "ObjectBounds"):
             # the pre-skinned ones are the mesh's own (a part's, when joined into a character), the
             # object's are the whole object's: env.preskinned_bounds

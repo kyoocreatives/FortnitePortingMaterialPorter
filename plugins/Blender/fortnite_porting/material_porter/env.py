@@ -950,6 +950,7 @@ class MaterialEnv:
         for kind in ("scalars", "vectors"):
             if name in c.get(kind, {}):
                 default = float(c[kind][name]) if kind == "scalars" else tuple(c[kind][name])
+                default = world.NO_PLAYER.get(name, default)
                 # Without a time of day in the file a collection only holds its defaults (the sun's direction
                 # aside: it follows the scene's lamp). They are folded in as values so what reads them folds
                 # away too (a character's TODColor Adjustment, Scalar Time of Day).
