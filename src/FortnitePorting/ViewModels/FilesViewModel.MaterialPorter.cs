@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using CUE4Parse.UE4.Assets.Exports.Material;
 using CUE4Parse.UE4.Assets.Exports.SkeletalMesh;
 using CUE4Parse.UE4.Assets.Exports.StaticMesh;
+using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.Utils;
 using FluentAvalonia.UI.Controls;
 using FortnitePorting.Exporting.MaterialPorter;
@@ -44,23 +45,24 @@ public partial class FilesViewModel
         {
             Text = f.MeshPath.SubstringAfterLast("."),
             IsPrimary = i == 0,
-            Action = () => TaskService.RunDispatcher(async () => await ExportOnto(material, f.MeshPath))
+            Action = () => TaskService.RunDispatcher(async () => await ExportOnto(new ExportMaterialOntoMeshFileMeta
+                { Material = material, Location = f.Location, Rotation = f.Rotation, Scale = f.Scale, Slots = f.Slots }, f.MeshPath))
         }).Append(new DialogButton
         {
             Text = "Other Mesh...",
             Action = () => TaskService.RunDispatcher(async () => await PickMeshFor(material, materialPath))
         }).ToArray();
-        var lines = found.Take(OfferedMeshes).Select(f => $"{f.MeshPath.SubstringAfterLast(".")} ({f.Via})");
+        var lines = found.Take(OfferedMeshes).Select(f => $"{f.MeshPath.SubstringAfterLast(".")} ({f.Via}{(f.Scale.Equals(FVector.OneVector) ? "" : $", scale {f.Scale.X:0.##} x {f.Scale.Y:0.##} x {f.Scale.Z:0.##}")})");
         _info.Dialog($"Export {material.Name} onto", "In the game files it is on: " + string.Join(", ", lines) + ".", buttons: buttons);
     }
 
     async Task PickMeshFor(UMaterialInterface material, string materialPath)
     {
         var picked = await FilePickerWindow.OpenBrowserAsync($"Mesh for {material.Name}", startPath: materialPath);
-        if (picked is { Length: > 0 }) await ExportOnto(material, _exporter.FixPath(picked[0]));
+        if (picked is { Length: > 0 }) await ExportOnto(new ExportMaterialOntoMeshFileMeta { Material = material }, _exporter.FixPath(picked[0]));
     }
 
-    async Task ExportOnto(UMaterialInterface material, string meshPath)
+    async Task ExportOnto(ExportMaterialOntoMeshFileMeta onto, string meshPath)
     {
         var mesh = await _ueParse.Provider.SafeLoadPackageObjectAsync(meshPath);
         if (mesh is not (UStaticMesh or USkeletalMesh))
@@ -76,7 +78,7 @@ public partial class FilesViewModel
             await _exporter.Export([new ExportFileEntry
             {
                 Object = mesh, Type = EExportType.Mesh,
-                Meta = new ExportMaterialOntoMeshFileMeta { Material = material }
+                Meta = onto
             }], _exportMeta);
         }
         finally
