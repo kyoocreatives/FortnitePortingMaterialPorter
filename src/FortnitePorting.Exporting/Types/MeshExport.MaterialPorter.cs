@@ -33,7 +33,6 @@ public partial class MeshExport
     [Newtonsoft.Json.JsonIgnore] public Dictionary<string, int> FacePicks = [];
 
     // private overlay exports, imported by FortnitePorting.Exporting.csproj when present
-    partial void ExportOwner(UObject asset, EExportType exportType);
 
     // wrap, effects and weapon mods picked on the asset page; also prefetches a downloaded build's files
     private void ReadPagePicks(UObject asset, ExportStyleBase[] styles)
@@ -136,7 +135,7 @@ public partial class MeshExport
                 Meshes.Add(Context.Effect(MaterialPorter.Unloaded.Read(asset, Context.Meta.Provider.Provider)));
                 return true;
             case EExportType.TimeOfDay:
-                ExportOwner(asset, exportType);
+                ExportTimeOfDay(asset);
                 return true;
             case EExportType.Contrail:
             {

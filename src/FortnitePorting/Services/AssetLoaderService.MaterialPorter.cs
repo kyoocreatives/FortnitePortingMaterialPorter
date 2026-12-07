@@ -17,7 +17,6 @@ namespace FortnitePorting.Services;
 public partial class AssetLoaderService
 {
     /// <summary>The owner's private overlay's tabs (FortnitePorting.csproj imports it when it's there).</summary>
-    partial void AddOwnerLoaders();
 
     public AssetLoaderService()
     {
@@ -95,8 +94,8 @@ public partial class AssetLoaderService
         }));
         Categories.First(category => category.Category == EAssetCategory.Gameplay).Loaders.Add(animations);
 
-        // the owner's tabs, from the private overlay beside the repo (none without it)
-        AddOwnerLoaders();
+        // times of day: with UEFN access
+        AddTimeOfDayLoader();
 
         // skydiving contrails: each item's effect (played on a character in Blender)
         Categories.First(category => category.Category == EAssetCategory.Cosmetics).Loaders.Add(new AssetLoader(EExportType.Contrail)

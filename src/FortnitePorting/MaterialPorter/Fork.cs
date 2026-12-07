@@ -101,11 +101,12 @@ public static partial class Fork
     public const bool OlderBuilds = false;
 #endif
 
-    /// <summary>Time of Day export: only with the owner's private overlay (fpfork-private) built in; otherwise the tab is hidden and export refused.</summary>
+    /// <summary>Time of Day tab and export: with the owner's Discord role (UefnAccess, the UEFN role), or always with the
+    /// owner's private overlay.</summary>
 #if MP_TIME_OF_DAY
-    public const bool TimeOfDayExport = true;
+    public static bool TimeOfDayExport => true;
 #else
-    public const bool TimeOfDayExport = false;
+    public static bool TimeOfDayExport => UefnAccess.Granted;
 #endif
 
     /// <summary>Unreal render bridge (Bridge Import, the routes its UE plugins and add-on call): with the owner's Discord role
