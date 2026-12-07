@@ -941,9 +941,13 @@ public partial class MaterialPorterService
             if (query["bridge"] == "1") assetMeta.Settings.BridgeImport = true;     // as a Bridge import exports it
             var assetSession = new ExportSession(assetMeta);
             // onto=<material path>: the mesh with that material in every slot (Files > Export onto Mesh)
+            // placed=<material file>: placed as the component that shows it in game (the dialog's mesh buttons)
             var onto = query["onto"] is { } ontoPath
                 ? new Exporting.MaterialPorter.ExportMaterialOntoMeshFileMeta { Material = await Game.Provider.LoadPackageObjectAsync<global::CUE4Parse.UE4.Assets.Exports.Material.UMaterialInterface>(ontoPath) }
                 : null;
+            if (onto is not null && query["placed"] is { } placedFile
+                && (await MaterialMeshes.FindAsync(Game.Provider, placedFile, onto.Material.GetPathName())).FirstOrDefault(f => f.MeshPath == asset.GetPathName()) is { } placed)
+                onto = new Exporting.MaterialPorter.ExportMaterialOntoMeshFileMeta { Material = onto.Material, Location = placed.Location, Rotation = placed.Rotation, Scale = placed.Scale, Slots = placed.Slots };
             var assetData = await assetSession.RunAsync(() => [assetSession.CreateExport(asset.Name, asset, type, styles, onto)]);
             return new JRaw(JsonConvert.SerializeObject(new
             {
