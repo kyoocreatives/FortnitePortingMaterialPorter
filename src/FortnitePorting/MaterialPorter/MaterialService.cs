@@ -661,9 +661,15 @@ public sealed class MaterialService
         {
             var tLoad = sw.Elapsed.TotalMilliseconds;
             var slices = 1;
-            var ct = (tex is UTexture2DArray array ? StackSlices(array, cap, out slices)
-                         : cap > 0 ? TextureDecoder.Decode(tex, cap, SharedExportOptions.Default) : tex.Decode(SharedExportOptions.Default))
-                     ?? throw new InvalidDataException("Could not decode " + path);
+            CTexture? ct;
+            if (tex is UTexture2DArray array)
+            {
+                ct = StackSlices(array, cap, out slices);
+                // some arrays don't decode from their platform data (PN_EndGame's biome grass, 44.00): their sources do
+                if (ct == null) (ct, slices) = StackSources(array, cap);
+            }
+            else ct = cap > 0 ? TextureDecoder.Decode(tex, cap, SharedExportOptions.Default) : tex.Decode(SharedExportOptions.Default);
+            if (ct == null) throw new InvalidDataException("Could not decode " + path);
             var tDecode = sw.Elapsed.TotalMilliseconds;
             if (raw && tex.IsNormalMap) NormalPacking.RedToAlpha(ct);     // Blender reads every normal map's X from alpha
             var (data, ext) = EncodeTexture(ct);
@@ -698,6 +704,22 @@ public sealed class MaterialService
         count = slices?.Length ?? 0;
         if (slices is not { Length: > 0 } || slices.Any(s => s == null)) return null;
         return new CTexture(slices[0].Width, slices[0].Height * slices.Length, slices[0].PixelFormat, slices.SelectMany(s => s.Data).ToArray());
+    }
+
+    // The same stack from the array's SourceTextures, each decoded on its own; null unless all match in size and format.
+    static (CTexture?, int) StackSources(UTexture2DArray tex, int cap)
+    {
+        if (tex.GetOrDefault<FPackageIndex[]>("SourceTextures") is not { Length: > 0 } sources) return (null, 0);
+        var slices = new List<CTexture>();
+        foreach (var source in sources)
+        {
+            if (!source.TryLoad<UTexture2D>(out var src)) return (null, 0);
+            var s = cap > 0 ? TextureDecoder.Decode(src, cap, SharedExportOptions.Default) : src.Decode(SharedExportOptions.Default);
+            if (s == null || slices.Count > 0 && (s.Width != slices[0].Width || s.Height != slices[0].Height || s.PixelFormat != slices[0].PixelFormat))
+                return (null, 0);
+            slices.Add(s);
+        }
+        return (new CTexture(slices[0].Width, slices[0].Height * slices.Count, slices[0].PixelFormat, slices.SelectMany(s => s.Data).ToArray()), slices.Count);
     }
 
     // A record's sampler state, read from the texture each time (cached records predate some of it).
