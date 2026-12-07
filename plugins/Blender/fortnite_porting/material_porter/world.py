@@ -32,6 +32,8 @@ FLAT_SKY = (0.4, 0.5, 0.7)
 # collection parameters the game updates from the sun; they follow the scene's sun lamp
 # (SunlightDirectionalVector lights toon characters: Lexa's face is shaded by it)
 LIVE = ("SunAndMoonModelDirectionalVector", "SunAndMoonModelWorldPosition", "SunlightYTransformVector", "SunlightDirectionalVector")
+# no player in Blender: far away (cm), so foliage isn't pushed aside around the world origin, where imports land
+NO_PLAYER = {"PlayerPosition": (1.0e7, 1.0e7, 1.0e7, 1.0)}
 
 
 def has_day():

@@ -714,7 +714,15 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
             a = P("Input")
             return self.math('SQRT', a) if a.w == 1 else self.vmath('POWER', a, self.const(0.5), out_w=a.w)
         if t == "Normalize":
-            return self.vmath('NORMALIZE', self.zero_z(P("VectorInput")), out_w=3)
+            v = P("VectorInput")
+            if v.w == 1:
+                return self.math('SIGN', v)
+            if v.w == 4:
+                # over all four (a quaternion: Asteria trees' baked branch rotations); xyz alone turned them 180 degrees
+                n = self.math('SQRT', self.binop('ADD', self.vmath('DOT_PRODUCT', Val(v.s, 3), Val(v.s, 3)),
+                                                 self.binop('MULTIPLY', self.alpha(v), self.alpha(v))))
+                return self.divide(v, n)
+            return self.vmath('NORMALIZE', self.zero_z(v), out_w=3)
         if t == "DotProduct":
             a, b = P("A"), P("B")
             if a.w == 1 and b.w == 1:      # scalars: a vector dot would broadcast them to xyz and triple the product

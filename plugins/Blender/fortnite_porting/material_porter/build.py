@@ -23,7 +23,7 @@ KEY_PATH = "mp_path"      # game object the material translates
 KEY_SWITCHES = "mp_switches"      # the material's static switches as built, {name: on} (JSON): the panel's features
 KEY_MAPS = "mp_map_textures"      # map-wide textures found on a custom landscape, {parameter: {texture, rects}} (JSON)
 KEY_REV = "mp_rev"        # build revision that made it (older ones are rebuilt, not reused)
-BUILD_REVISION = 99  # bump when a builder change should rebuild existing materials
+BUILD_REVISION = 100  # bump when a builder change should rebuild existing materials
 KEY_REPLACES = "mp_replaces"
 KEY_FP = "mp_fp"          # function group fingerprint, for sharing groups
 KEY_VARIANT = "mp_variant"  # hash of a style's parameter values over the instance
@@ -1245,7 +1245,9 @@ def build_one(entry, app, objects=(), make_env=None):
     env.h[0] = tr
     # a particle's material also moves its vertices (World Position Offset: a zero-width lightning strip
     # thickened towards the camera, a mesh bent along a spline)
-    names = CARRIED + ("WorldPositionOffset",) if entry.get("particle") or entry.get("moves") or entry.get("folds") else CARRIED
+    # foliage too: the game's wind (trunk sway, branch and leaf flutter) is its World Position Offset
+    moving = entry.get("particle") or entry.get("moves") or entry.get("folds") or env.foliage
+    names = CARRIED + ("WorldPositionOffset",) if moving else CARRIED
     vals = tr.material_attributes(app.local(entry["graph"]), names)
     st = settings(entry)
     if st["shading"] == "MSM_Unlit" and st["blend"] in TRANSLUCENT:

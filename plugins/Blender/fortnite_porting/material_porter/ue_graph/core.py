@@ -285,6 +285,8 @@ class OpenAttrs(Attrs):
 CUSTOM_SNIPPETS = {
     # MF_FPMeshCameraOffset: a first-person mesh's own offset where FP is set, else the one passed
     "if(FP) { return WPO_FP; } return WPO;": "custom_fp_select",
+    # MF_WPO_Rigid_Transform (Asteria trees): the bend's axis comes from the mesh's own normal
+    "return Parameters.PreSkinnedNormal;": "custom_preskinned_normal",
     # NaN: UE drops a vertex given one (shell layers culled at a distance, MF_Fur_Shells).
     # The If branch that gives it is never taken here: Blender keeps every layer
     "const float fNaN = 0.0f / 0.0f; return fNaN;": "custom_nan",

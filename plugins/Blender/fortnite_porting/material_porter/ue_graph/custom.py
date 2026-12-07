@@ -335,6 +335,9 @@ class CustomMixin(StudsMixin):
     def custom_smoothstep(self, ins, p):
         return self.smoothstep(self._in(ins, "varMin"), self._in(ins, "varMax"), self._in(ins, "varA"))
 
+    def custom_preskinned_normal(self, ins, p):
+        return self.preskinned_normal()
+
     def custom_zero(self, ins, p):
         return self.const(0.0)
 
