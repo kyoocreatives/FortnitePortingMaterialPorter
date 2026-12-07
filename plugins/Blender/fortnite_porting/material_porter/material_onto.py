@@ -53,6 +53,19 @@ def onto_selected(ctx, materials):
     return True
 
 
+def keep_data_only(ctx, materials):
+    """Data method, nothing selected: build the materials with a fake user, so they stay in the file (Blender drops
+    a material no object uses on save)."""
+    before = set(bpy.data.materials)
+    for material in materials:
+        Log.info(f"Importing Material: {material.get('Name')}")
+        ctx.import_material(None, material, {}, True)
+    for built in set(bpy.data.materials) - before:
+        if not built.users and built.node_tree is not None and built.node_tree.nodes:
+            built.use_fake_user = True
+            Log.info(f"{built.name}: kept with a fake user (Blender selection empty)")
+
+
 def _layers(material):
     """A landscape material's layers: the names of its landscape layer nodes ("layer <name>", reading a colour
     attribute or a weightmap). A Bridge preview has no nodes: its game graph's layer names then."""
