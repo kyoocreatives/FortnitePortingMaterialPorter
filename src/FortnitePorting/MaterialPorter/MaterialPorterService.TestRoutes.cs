@@ -459,10 +459,30 @@ public partial class MaterialPorterService
                 if (query["search"] is { } search) context.FlatSearchFilter = context.FlatSearchText = search;
             });
             await Task.Delay(TimeSpan.FromSeconds(double.TryParse(query["wait"], System.Globalization.CultureInfo.InvariantCulture, out var settle) ? settle : 8));
+            // menu=1: the first listed item's context menu, opened, with its entries as shown
+            var menu = query["menu"] != "1" ? null : await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                var owner = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Avalonia.Controls.Control>()
+                    .FirstOrDefault(c => c.ContextMenu is not null && c.DataContext is Models.Files.FlatItem or Models.Files.TreeItem { Type: Models.Files.ENodeType.File });
+                return owner;
+            });
+            var menuItem = menu is null ? null : await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => menu.DataContext);
+            if (menuItem is Models.Files.FlatItem hovered) await hovered.LoadPreviewAsync();     // the pointer over it reads its class
+            if (menu is not null)
+            {
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => menu.RaiseEvent(new Avalonia.Controls.ContextRequestedEventArgs()));     // a right-click
+                await Task.Delay(800);
+            }
             return await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (query["path"] is { } file) SaveShot(window, file);
-                return new { flatItems = AppServices.Files.FlatViewAssetCache.Count, listed = context.FlatViewCollection.Count, context.UseFlatView };
+                var entries = menu?.ContextMenu!.Items.OfType<Avalonia.Controls.MenuItem>()
+                    .Select(i => new { i.Header, i.IsVisible, i.IsEffectivelyVisible, i.IsEnabled }).ToArray();
+                var item = menu?.DataContext;
+                menu?.ContextMenu!.Close();
+                return new { flatItems = AppServices.Files.FlatViewAssetCache.Count, listed = context.FlatViewCollection.Count, context.UseFlatView,
+                    menuOpen = menu?.ContextMenu?.IsOpen, menuFor = (item as Models.Files.FlatItem)?.Path ?? (item as Models.Files.TreeItem)?.FilePath,
+                    exportType = (item as Models.Files.FlatItem)?.ExportType ?? (item as Models.Files.TreeItem)?.ExportType, menu = entries };
             });
         }
         if (route == "fork-mem")
@@ -894,7 +914,11 @@ public partial class MaterialPorterService
             using var assetMeta = AppServices.AppSettings.ExportSettings.CreateExportMeta(EExportLocation.Blender);
             if (query["bridge"] == "1") assetMeta.Settings.BridgeImport = true;     // as a Bridge import exports it
             var assetSession = new ExportSession(assetMeta);
-            var assetData = await assetSession.RunAsync(() => [assetSession.CreateExport(asset.Name, asset, type, styles)]);
+            // onto=<material path>: the mesh with that material in every slot (Files > Export onto Mesh)
+            var onto = query["onto"] is { } ontoPath
+                ? new Exporting.MaterialPorter.ExportMaterialOntoMeshFileMeta { Material = await Game.Provider.LoadPackageObjectAsync<global::CUE4Parse.UE4.Assets.Exports.Material.UMaterialInterface>(ontoPath) }
+                : null;
+            var assetData = await assetSession.RunAsync(() => [assetSession.CreateExport(asset.Name, asset, type, styles, onto)]);
             return new JRaw(JsonConvert.SerializeObject(new
             {
                 MetaData = new

@@ -8,7 +8,7 @@ from ..utils import *
 from ...utils import *
 from ...logger import Log
 from ...material_porter.material_choice import ExactChoice     # MP
-from ...material_porter.material_onto import onto_selected     # MP
+from ...material_porter.material_onto import onto_selected, keep_data_only     # MP
 from ...material_porter.images import own     # MP
 
 def create_texture_node(nodes, name, image, srgb):
@@ -552,6 +552,8 @@ class MaterialImportContext:
             return
         if onto_selected(self, materials):     # MP: onto the selected meshes, with the attributes the material reads
             return
+        if not is_object_import:     # MP: kept in the file with a fake user
+            return keep_data_only(self, materials)
 
         if is_object_import:
             self.collection = create_or_get_collection("Materials") if self.options.get("ImportIntoCollection") else bpy.context.scene.collection

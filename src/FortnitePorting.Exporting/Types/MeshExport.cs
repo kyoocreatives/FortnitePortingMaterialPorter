@@ -61,6 +61,7 @@ public partial class MeshExport : BaseExport
         var assetStyles = styles.OfType<ExportStructStyle>();
         ExportStyles(asset, assetStyles);
         ApplyWrapPick();     // MP
+        if (fileMeta is MaterialPorter.ExportMaterialOntoMeshFileMeta onto) MaterialPorter.MaterialOntoMesh.Apply(Context, Meshes, onto.Material);     // MP
         SizeTextures();     // MP
     }
 

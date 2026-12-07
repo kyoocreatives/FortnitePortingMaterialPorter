@@ -273,6 +273,9 @@
                                                             <MenuItem Header="Send in Chat"
                                                                       Icon="{material:MaterialIconExt Send}"
                                                                       Command="{Binding SendToChatCommand}" />
+                                                            <MenuItem Header="Export onto Mesh..." IsVisible="{Binding IsMaterial}"
+                                                                      Icon="{material:MaterialIconExt CubeOutline}"
+                                                                      Command="{Binding ExportOntoMeshCommand}" /> <!-- MP -->
                                                         </ContextMenu>
                                                     </StackPanel.ContextMenu>
                                                     <Grid Height="96">
@@ -415,6 +418,9 @@
                                                         <MenuItem Header="Send in Chat"
                                                                   Icon="{material:MaterialIconExt Send}"
                                                                   Command="{Binding SendToChatCommand}" />
+                                                        <MenuItem Header="Export onto Mesh..." IsVisible="{Binding IsMaterial}"
+                                                                  Icon="{material:MaterialIconExt CubeOutline}"
+                                                                  Command="{Binding ExportOntoMeshCommand}" /> <!-- MP -->
                                                     </ContextMenu>
                                                 </ContentControl.ContextMenu>
                                                 <Panel>
