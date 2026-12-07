@@ -92,6 +92,19 @@ public sealed class MapReader
         catch { return null; }
     }
 
+    // A UEFN water body keeps its surface mesh inside the actor: its path names the level's package, not the external
+    // actor package it's saved in, so it's addressed by that package and its own name.
+    static string InlinePathOf(FPackageIndex i)
+    {
+        var path = PathOf(i);
+        try
+        {
+            if (path == null || !path.Contains(':') || i.ResolvedObject?.Package?.Name is not { } owner) return path;
+            return Package(path) == owner ? path : owner + "." + i.ResolvedObject.Name.Text;
+        }
+        catch { return path; }
+    }
+
     static string Package(string objectPath)
     {
         var dot = objectPath.LastIndexOf('.');
@@ -375,7 +388,7 @@ public sealed class MapReader
                 scan.Skip("meshes drawn only into the terrain's virtual texture");
                 continue;
             }
-            var mesh = PathOf(meshRef);
+            var mesh = waterSurface ? InlinePathOf(meshRef) : PathOf(meshRef);
             if (mesh == null) continue;
 
             var overrides = new Dictionary<int, string>();

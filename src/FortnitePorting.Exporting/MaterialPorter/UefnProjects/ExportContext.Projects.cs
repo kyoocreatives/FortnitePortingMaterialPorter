@@ -22,7 +22,8 @@ public partial class ExportContext
         if (!ProjectPaths.IsProject(path)) return;
         try
         {
-            export = ProjectStaticMesh<T>(mesh, path);
+            // a mesh inside an actor (a water body's surface): a file of its own, not one named up to the ':'
+            export = ProjectStaticMesh<T>(mesh, MPNestedPath(mesh, true, path));
         }
         catch (Exception e)
         {
