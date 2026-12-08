@@ -301,6 +301,8 @@ def write(obj, outputs=None, material=None, app=None):
     """evaluate() into float point attributes mp_grass_<name> on obj's mesh, and on a terrain painted in weightmaps
     per texel into its mask images (grass_maps); returns the report (plus "written", "images")."""
     from . import grass_maps
+    if obj.mode == 'EDIT':      # the edit mesh holds the data (UVs read empty) and drops attributes on leaving
+        raise RuntimeError("leave Edit Mode first")
     app = _app(app)
     result, report = _evaluate(obj, outputs, material, app)
     mesh = obj.data
