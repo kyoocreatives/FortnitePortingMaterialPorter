@@ -46,9 +46,9 @@ def probe(tr, g, ref, scope):
     if abs(x1[0] - o[0]) + abs(x1[1] - o[1]) < 1e-9 or abs(y1[0] - o[0]) + abs(y1[1] - o[1]) < 1e-9:
         return None                                     # no world in it
     if all(0.0 <= c <= 1.0 for c in lo + hi) and abs(hi[0] - lo[0]) > 1e-6 and abs(hi[1] - lo[1]) > 1e-6:
-        return "rect", (lo[0], lo[1], hi[0], hi[1]), per_km     # clamped at the map's edges: its rectangle
+        return "rect", (lo[0], lo[1], hi[0], hi[1]), per_km, (o, x1, y1)   # clamped at the map's edges: its rectangle
     if abs(x1[0] - o[0]) < 1.0 and abs(y1[1] - o[1]) < 1.0 and all(0.0 <= c < 1.0 for c in o):
-        return "corner", o, per_km                      # a kilometre crosses under one tile: map-wide
+        return "corner", o, per_km, (o, x1, y1)         # a kilometre crosses under one tile: map-wide
     return None
 
 
@@ -59,7 +59,15 @@ def record(env, param, texture, found, g):
     source = (getattr(env, "function_paths", None) or {}).get(g.path)
     if source and not entry.get("source"):
         entry["source"] = source
-    kind, value, per_km = found
+    kind, value, per_km = found[:3]
+    if len(found) > 3:
+        # the projection: UVs at the world's origin and a kilometre along UE's X and Y (MP: the UE bridge lays a
+        # painted map out on it)
+        o, x1, y1 = found[3]
+        world = [round(c, 6) for c in (o[0], o[1], x1[0] - o[0], x1[1] - o[1], y1[0] - o[0], y1[1] - o[1])]
+        probes = entry.setdefault("probes", [])
+        if [kind, [round(c, 6) for c in value], world] not in probes:
+            probes.append([kind, [round(c, 6) for c in value], world])
     if per_km > 1e-9:
         entry.setdefault("per_km", round(per_km, 6))
     value = [round(c, 6) for c in value]
@@ -83,6 +91,14 @@ def finish(textures):
         rects = entry["rects"]
         entry["rects"] = sorted((r for r in rects if not any(o != r and _inside(o, r) for o in rects)),
                                 key=lambda r: (r[1], r[0]))
+        # each rectangle's projection (rect + world, see record)
+        mapping = []
+        for kind, value, world in entry.pop("probes", []):
+            rect = rect_of((kind, value), entry["rects"])
+            if rect is not None and not any(m[0] == rect for m in mapping):
+                mapping.append([rect, world])
+        if mapping:
+            entry["mapping"] = mapping
     return textures
 
 
