@@ -40,6 +40,11 @@ class Stroke:
         store, frame = _ready(context)
         if store is None:
             return {'PASS_THROUGH'}
+        from .land_tab import reread_painted
+        if reread_painted(context):     # texture paint since the tab read the maps: read again, then paint over it
+            store, frame = _ready(context)
+            if store is None:
+                return {'PASS_THROUGH'}
         self.layer = layer = self.target(context, store)
         if layer is None:
             return {'PASS_THROUGH'}

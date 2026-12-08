@@ -113,6 +113,23 @@ def _load():
             redraw_all()
 
 
+def reread_painted(context):
+    """Texture paint since the tab read its maps: packed as one step of Blender's undo (so a later Ctrl+Z, here or
+    anywhere, doesn't take it back) and the maps read again, else the tab's next stroke would write its older copy
+    over it. True when the store was read again."""
+    pieces = (LAND["store"].pieces if LAND["store"] is not None else None) or []
+    pieces = [p["obj"] if isinstance(p, dict) else p for p in pieces]
+    painted = land_store.painted_outside(pieces) if pieces and LAND["store"].kind in ("images", "biomes") else []
+    if not painted:
+        return False
+    for image in painted:
+        image.pack()
+    bpy.ops.ed.undo_push(message="Texture Paint")
+    LAND.update(store=None, layers=None, biomes=None, store_key=None, dirty=True, load_at=time.time() - 1.0)
+    _load()
+    return LAND["store"] is not None
+
+
 def game_biomes(pieces):
     """Why the biomes can't be painted when the material reads the game's biome map as is (a map import), else
     None."""
