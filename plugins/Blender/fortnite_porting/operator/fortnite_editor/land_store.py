@@ -437,13 +437,24 @@ def mask_values(obj, name):
 
 def reload_images(pieces):
     """The pieces' weightmaps and painted maps read again from their packed files: an undo puts the packed file back
-    but an image a material draws keeps its pixels (the stroke's) until reloaded."""
+    but an image a material draws keeps its pixels (the stroke's) until reloaded. An image painted since its last pack
+    (Blender's texture paint: no stroke of the tab's packed it) keeps its pixels: its packed file is older than that
+    paint, and an undo of something else would take it all back."""
     import bpy
-    names = set(dict(pieces[0].get("mp_weightmaps") or {}).values()) | set(dict(pieces[0].get("mp_biome_maps") or {}).values())
-    for name in names:
-        image = bpy.data.images.get(name)
-        if image is not None and image.packed_file is not None:
+    for image in map(bpy.data.images.get, _painted_names(pieces)):
+        if image is not None and image.packed_file is not None and not image.is_dirty:
             image.reload()
+
+
+def _painted_names(pieces):
+    return set(dict(pieces[0].get("mp_weightmaps") or {}).values()) | set(dict(pieces[0].get("mp_biome_maps") or {}).values())
+
+
+def painted_outside(pieces):
+    """The pieces' weightmaps and painted maps changed since their last pack, between two of the tab's strokes: painted
+    with Blender's texture paint (a stroke of the tab packs what it painted)."""
+    import bpy
+    return [i for i in map(bpy.data.images.get, sorted(_painted_names(pieces))) if i is not None and i.is_dirty]
 
 
 def biome_map(pieces):
