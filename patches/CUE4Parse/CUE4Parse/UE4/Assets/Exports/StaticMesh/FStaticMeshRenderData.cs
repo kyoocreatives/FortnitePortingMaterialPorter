@@ -81,7 +81,7 @@ public class FStaticMeshRenderData
                 var bHasRayTracingProxy = Ar.ReadBoolean();
                 if (bHasRayTracingProxy)
                 {
-                    _ = new FStaticMeshRayTracingProxy(Ar); // RayTracingProxy
+                    _ = new FStaticMeshRayTracingProxy(Ar, LODs.Length); // RayTracingProxy // MP: LOD count for the layout check
                 }
             }
 
