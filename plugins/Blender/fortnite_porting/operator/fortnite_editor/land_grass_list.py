@@ -101,6 +101,9 @@ def step():
     name = STATE["todo"].pop(0)
     _, pieces = ls.shown_group()
     obj = bpy.data.objects.get(name)
+    if obj is not None and obj.mode == 'EDIT':     # written once it leaves Edit Mode (the edit mesh holds the data)
+        STATE["todo"].insert(0, name)
+        return 1.0
     if obj is not None:
         try:
             report = grass_masks.write(obj, _missing(obj, _outputs(pieces)))
