@@ -1,6 +1,7 @@
 """A 3L head's RigLogic data: the DNA's names and RigLogic's runtime dump that UE caches in the cooked DNA asset
-(spec 2026-10-10-riglogic-face). Fortnite's dump comes from a RigLogic older than OpenRigLogic v13.5 (no header, a
-22-byte configuration, joint groups without a block height); all values big-endian, counts u32.
+(spec 2026-10-10-riglogic-face). Two layouts: older cooks (no header, a 22-byte configuration, joint groups without a
+block height) and newer ones (RigLogic v13.5 snapshot: 'RLDS' header, floating point fields, conditional table row
+counts, a block height per joint group, per-LOD output row counts); all values big-endian, counts u32.
 
 read(path) returns the Rig for LOD 0:
     gui, raw, joints: names; parents: joint hierarchy; raw_count;
@@ -123,14 +124,16 @@ def _read_dna(data, base):
             "raw": names[1], "joints": names[2], "parents": parents}
 
 
-def _cond_table(r):
-    """A conditional table (OpenRigLogic conditionaltable/ConditionalTable.h) without the trailing row count."""
+def _cond_table(r, new):
+    """A conditional table (conditionaltable/ConditionalTable.h); the newer layout ends with a u16 row count."""
     t = {"rangeMaps": r.vec(lambda: r.vec(lambda: (r.f32(), r.f32(), r.vu16())))}
     for k in ("intervalsRemaining", "inputIndices", "outputIndices"):
         t[k] = r.vu16()
     for k in ("fromValues", "toValues", "slopeValues", "cutValues"):
         t[k] = r.vf32()
     t["inputCount"], t["outputCount"] = r.u16(), r.u16()
+    if new:
+        t["rowCount"] = r.u16()
     return t
 
 
@@ -191,7 +194,15 @@ def _null(meta, slot):
 
 def _read_dump(data, start):
     r = Reader(data, start)
+    new = data[start:start + 4] == b"RLDS"
+    if new:
+        r.p += 4
+        if r.u16() != 13:
+            raise RigLogicError("RigLogic snapshot version")
+        r.u16()
     cfg = {"calculationType": r.u8()}
+    if new:
+        cfg["floatingPointType"], cfg["floatingPointModel"] = r.u8(), r.u8()
     for k in ("loadJoints", "loadBlendShapes", "loadAnimatedMaps", "loadML", "loadRBF", "loadTwistSwing"):
         cfg[k] = bool(r.u8())
     cfg["translationType"], cfg["rotationType"], cfg["scaleType"] = r.u8(), ROT_TYPES.get(r.u8()), r.u8()
@@ -202,9 +213,12 @@ def _read_dump(data, start):
               "rbfControlCount", "jointGroupCount", "jointAttributeCount", "blendShapeCount",
               "animatedMapCount", "mlTypeCount", "rbfSolverCount", "twistCount", "swingCount"):
         meta[k] = r.u16()
+    kinds = r.arr("H", len(EVAL_SLOTS)) if new else r.vu16()
     meta["evaluators"] = {EVAL_SLOTS[i] if i < len(EVAL_SLOTS) else str(i): EVAL_TYPES.get(v, v)
-                          for i, v in enumerate(r.vu16())}
-    controls = {"registered": r.mu16(), "guiToRaw": _cond_table(r), "initial": r.vec(lambda: (r.u32(), r.f32()))}
+                          for i, v in enumerate(kinds)}
+    if new:
+        r.p += 7                            # ML joint rotation type, unit, coordinate system flag (values 3, 0, 0..)
+    controls = {"registered": r.mu16(), "guiToRaw": _cond_table(r, new), "initial": r.vec(lambda: (r.u32(), r.f32()))}
     _null(meta, "mlBehavior")
     r.vu16()                                # ML mesh region counts
     _null(meta, "rbfBehavior")
@@ -219,8 +233,16 @@ def _read_dump(data, start):
           "lodRegions": r.vec(lambda: {"cols": [r.u32(), r.u32(), r.u32()], "rows": [r.u32(), r.u32(), r.u32()]}),
           "outputRotationIndices": r.vu16(), "outputRotationLODs": r.vu16()}
     fields = ("valuesOffset", "inputIndicesOffset", "outputIndicesOffset", "lodsOffset", "outputRotationIndicesOffset",
-              "outputRotationLODsOffset", "valuesSize", "colCount", "rowCount")
+              "outputRotationLODsOffset", "valuesSize", "colCount", "rowCount") + (("blockHeight",) if new else ())
     js["groups"] = r.vec(lambda: dict(zip(fields, (r.u32() for _ in fields))))
+    if new:
+        js["outputRowsPerLOD"] = r.arr("I", r.u32())
+    else:
+        heights = _block_heights(js["groups"], js["lodRegions"], meta["lodCount"])
+        if not heights:
+            raise RigLogicError("no block height fits the joint groups")
+        for g in js["groups"]:
+            g["blockHeight"] = heights[0]
     for slot in ("quaternionJoints", "twistSwingJoints", "mlJoints"):
         _null(meta, slot)
     js["neutral"] = r.vf32()                # 10 values a joint: t, q (x y z w), s
@@ -231,7 +253,7 @@ def _read_dump(data, start):
     if meta["evaluators"].get("blendShapes") == "Concrete":
         shapes = {"lods": r.vu16(), "inputIndices": r.vu16(), "outputIndices": r.vu16()}
     if meta["evaluators"].get("animatedMaps") == "Concrete":
-        maps = {"lods": r.vu16(), "table": _cond_table(r)}
+        maps = {"lods": r.vu16(), "table": _cond_table(r, new)}
     return {"end": r.p, "configuration": cfg, "metadata": meta, "controls": controls, "psd": psd, "joints": js,
             "blendShapes": shapes, "animatedMaps": maps}
 
@@ -279,14 +301,11 @@ def _rig(data):
     per_joint = cfg["translationType"] + (4 if cfg["rotationType"] == "Quaternions" else 3) + cfg["scaleType"]
     psds = [{"output": psd["min"] + i, "inputs": psd["inputs"][p["offset"]:p["offset"] + p["size"]], "weight": p["weight"]}
             for i, p in enumerate(psd["psds"])] if psd else []
-    heights = _block_heights(js["groups"], js["lodRegions"], meta["lodCount"])
-    if not heights:
-        raise RigLogicError("no block height fits the joint groups")
     channels = {}
     for g in js["groups"]:
         if not g["rowCount"]:
             continue
-        m = _group_matrix(js["values"], g, heights[0])
+        m = _group_matrix(js["values"], g, g["blockHeight"])
         region = js["lodRegions"][g["lodsOffset"]]
         ins = js["inputIndices"][g["inputIndicesOffset"]:g["inputIndicesOffset"] + g["colCount"]]
         outs = js["outputIndices"][g["outputIndicesOffset"]:g["outputIndicesOffset"] + g["rowCount"]]

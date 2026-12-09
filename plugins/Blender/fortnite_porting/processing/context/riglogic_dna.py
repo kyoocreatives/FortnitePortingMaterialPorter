@@ -63,11 +63,8 @@ def _frame_signs(dna_axes, runtime_axes):
 
 def _joint_groups(dump, lods, signs):
     """The DNA's joint groups from the runtime's padded blocks: (lods, inputs, outputs, values row-major, joints)."""
-    js, meta, cfg = dump["joints"], dump["metadata"], dump["configuration"]
+    js, cfg = dump["joints"], dump["configuration"]
     per_joint = cfg["translationType"] + (4 if cfg["rotationType"] == "Quaternions" else 3) + cfg["scaleType"]
-    heights = rl._block_heights(js["groups"], js["lodRegions"], meta["lodCount"])
-    if not heights:
-        raise rl.RigLogicError("no block height fits the joint groups")
     groups = []
     for g in js["groups"]:
         regions = js["lodRegions"][g["lodsOffset"]:g["lodsOffset"] + lods]
@@ -75,7 +72,7 @@ def _joint_groups(dump, lods, signs):
         if not rows:
             groups.append(([0] * lods, [], [], [], []))
             continue
-        m = rl._group_matrix(js["values"], g, heights[0])
+        m = rl._group_matrix(js["values"], g, g["blockHeight"])
         cols = g["colCount"]
         ins = js["inputIndices"][g["inputIndicesOffset"]:g["inputIndicesOffset"] + cols]
         outs = []

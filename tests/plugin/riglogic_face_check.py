@@ -59,10 +59,20 @@ check("evaluate: eyelid with the corrective", out["FACIAL_L_Eyelid"][3], -40.0 *
 check("evaluate: rest is zero", all(v == 0.0 for vals in rr.evaluate(rig, {}).values() for v in vals), True)
 check("GUI to raw", rr.raw_from_gui(rig, {"CTRL_C_jaw.ty": 0.7})["CTRL_expressions.jawOpen"], 0.7)
 
+# --- the newer snapshot layout reads to the same rig and builds the same DNA
+NEW_PATH = os.path.join(TMP, "head_new.rigdna")
+riglogic_writer.write(NEW_PATH, dict(SPEC, new=True))
+new_rig = rr.read(NEW_PATH)
+check("v13.5 layout: same rig", {k: new_rig[k] for k in ("channels", "psds", "gui_to_raw")},
+      {k: rig[k] for k in ("channels", "psds")} | {"gui_to_raw": dict(rig["gui_to_raw"], rowCount=len(SPEC["gui_to_raw"]))})
+check("v13.5 layout: evaluate", rr.evaluate(new_rig, {"CTRL_expressions.jawOpen": 1.0}), rr.evaluate(rig, {"CTRL_expressions.jawOpen": 1.0}))
+
 # --- full DNA: the behavior layer rebuilt from the dump, the cooked layers kept
 from fpmp_baseline.processing.context import riglogic_dna  # noqa: E402
 with open(PATH, "rb") as f:
     full = riglogic_dna.full(f.read())
+with open(NEW_PATH, "rb") as f:
+    check("v13.5 layout: same full DNA", riglogic_dna.full(f.read()), full)
 check("full DNA starts with its signature", full[:7], b"DNA\x00\x02\x00\x08")
 check("full DNA keeps the cooked names", rr._read_dna(full, 0)["joints"], SPEC["joints"])
 fr = rr.Reader(full, 7)
