@@ -87,7 +87,7 @@ def _dna(spec):
     return bytes(head.b + desc.b + defn.b)
 
 
-def _cond(w, rows, inputs, outputs):
+def _cond(w, rows, inputs, outputs, new=False):
     w.u32(0)                                       # rangeMaps
     w.vec("H", [0] * len(rows))
     w.vec("H", [r[0] for r in rows])
@@ -96,17 +96,26 @@ def _cond(w, rows, inputs, outputs):
         w.vec("f", [r[k] for r in rows])
     w.u16(inputs)
     w.u16(outputs)
+    if new:
+        w.u16(len(rows))
 
 
 def write(path, spec):
     """spec: gui, raw, joints, parents (name lists); psds [(input indices, weight)]; rows [(joint, attr9, {input: coef})]
-    (attr9: tx ty tz rx ry rz sx sy sz; rotations in degrees); gui_to_raw [(gui, raw, from, to, slope, cut)]."""
+    (attr9: tx ty tz rx ry rz sx sy sz; rotations in degrees); gui_to_raw [(gui, raw, from, to, slope, cut)];
+    new: the RigLogic v13.5 snapshot layout (RLDS header, fixed evaluator struct, block heights) instead of the old one."""
+    new = spec.get("new", False)
     raw_n, psd_n, joints = len(spec["raw"]), len(spec["psds"]), len(spec["joints"])
     rows = spec["rows"]
     inputs = sorted({i for _, _, coefs in rows for i in coefs})
     padded = -(-len(rows) // 4) * 4
     w = W()
+    if new:
+        w.put("4sHH", b"RLDS", 13, 5)
     w.u8(4)                                        # AnyVector
+    if new:
+        w.u8(0)                                    # floating point type, model
+        w.u8(0)
     for _ in range(6):
         w.u8(1)
     for v in (3, 4, 3):                            # translation vector, quaternions, scale vector
@@ -117,10 +126,15 @@ def write(path, spec):
         w.u32(v)
     for v in (1, len(spec["gui"]), raw_n, psd_n, 0, 0, 1, joints * 9, 0, 0, 0, 0, 0, 0):
         w.u16(v)
-    w.vec("H", [1, 1, 2, 1, 1, 1, 2, 2, 2])
+    if new:
+        for v in (1, 1, 2, 1, 1, 1, 2, 2, 2):
+            w.u16(v)
+        w.put("7B", 3, 0, 0, 0, 0, 0, 0)         # ML joint rotation type, unit, coordinate system flag
+    else:
+        w.vec("H", [1, 1, 2, 1, 1, 1, 2, 2, 2])
     w.u32(1)
     w.vec("H", list(range(raw_n)))
-    _cond(w, spec["gui_to_raw"], len(spec["gui"]), raw_n)
+    _cond(w, spec["gui_to_raw"], len(spec["gui"]), raw_n, new)
     w.u32(0)                                       # initial values
     w.vec("H", [])                                 # ML mesh region counts
     flat, psds = [], []
@@ -155,8 +169,10 @@ def write(path, spec):
     w.vec("H", [])
     w.vec("H", [])
     w.u32(1)
-    for v in (0, 0, 0, 0, 0, 0, len(values), len(inputs), padded):
+    for v in (0, 0, 0, 0, 0, 0, len(values), len(inputs), padded) + ((8,) if new else ()):
         w.u32(v)
+    if new:
+        w.vec("I", [len(rows)] * 4)                # output rows per LOD
     w.vec("f", [0, 0, 0, 0, 0, 0, 1, 1, 1, 1] * joints)
     w.u32(1)
     w.vec("H", list(range(joints * 9)))
@@ -167,6 +183,6 @@ def write(path, spec):
     w.vec("H", [])
     w.vec("H", [])
     w.vec("H", [0])                                # animated maps
-    _cond(w, [], 0, 0)
+    _cond(w, [], 0, 0, new)
     with open(path, "wb") as f:
         f.write(bytes(32) + struct.pack("<I", 1) + _dna(spec) + bytes(w.b))
