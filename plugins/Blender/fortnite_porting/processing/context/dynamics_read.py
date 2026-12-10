@@ -370,7 +370,8 @@ def _part(raw, physics=None, by_node=None, table=None, script=None, rig=None, cl
         return order, seen
 
     bound, sources = _bound(cdo), _switch_sources(cdo)
-    values = _by_state(script, table, cloth) if script is not None and (bound or sources) else {}
+    scripted = _scripted(cdo)
+    values =_by_state(script, table, cloth) if script is not None and (bound or sources) else {}
     native = sorted({src for (_, prop), src in bound.items() if prop == "Alpha" and "." not in src and not src.startswith("!")
                      and src not in props and not any(src in v for v in values.values())})
     if native:      # set by the part's C++ anim instance (Wasabi's muscle flex): not in the cooked data
@@ -397,6 +398,9 @@ def _part(raw, physics=None, by_node=None, table=None, script=None, rig=None, cl
         if reader is None:
             continue
         item = reader(props[n], rig if n.startswith(CONTROL_RIG) else (by_node or {}).get(n) or physics)
+        if item and item["kind"] == "modify_bone" and n in scripted and not _values_bound(item, n, bound):
+            Log.info("    dynamics: %s takes values the blueprint computes: not replayed" % n.replace("AnimGraphNode_", ""))
+            continue
         if item and table and (item["kind"] == "rigid_body" or (n, "GravityOverride") in bound):
             item["states"] = table
         own = _gravity_table(item, n, bound, values) if item else None
@@ -410,6 +414,19 @@ def _part(raw, physics=None, by_node=None, table=None, script=None, rig=None, cl
                 item["by_state"] = per
         found.append(item)
     return [n for n in found if n and (n["kind"] in ("rigid_body", "control_rig") or n["bone"])]
+
+
+def _scripted(cdo):
+    """Nodes whose pins the blueprint's script fills each frame (a bound EvaluateGraphExposedInputs function): their
+    cooked values are placeholders. HammerVice's body copies the head's jaw bones this way (GetBoneTransform)."""
+    sparse = cdo.get("SerializedSparseClassData") or {}
+    return {n for n, v in sparse.items() if isinstance(v, dict) and v.get("BoundFunction") not in (None, "None", "")}
+
+
+def _values_bound(item, name, bound):
+    """Every value a ModifyBone uses comes through Property Access, which the reader follows."""
+    used = [k for k in ("Translation", "Rotation", "Scale") if item[k.lower() + "_mode"] != "Ignore"]
+    return all((name, k) in bound for k in used)
 
 
 def _gravity_table(item, name, bound, values):

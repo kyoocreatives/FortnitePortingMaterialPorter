@@ -802,5 +802,22 @@ emoting = dr._overrides(mb, {}, "AnimGraphNode_ModifyBone_7", BOUND, {"emote_alp
 check("set by the event graph: its value", (emoting.get("alpha"), emoting.get("rotation")), (1.0, [10.0, 0.0, 0.0]))
 check("a struct member path unset is left alone",
       "alpha" in dr._overrides(mb, {}, "AnimGraphNode_ModifyBone_7", {("AnimGraphNode_ModifyBone_7", "Alpha"): "State.Alpha"}, {}, {}), False)
+
+# a ModifyBone whose pins the blueprint's script fills (HammerVice's body copying the head's jaw) is not replayed with
+# its cooked zeros; one without a bound function still is
+JAW = {"BoneToModify": {"BoneName": "FACIAL_C_Jaw"}, "ComponentPose": {"LinkID": 0},
+       "TranslationMode": "EBoneModificationMode::BMM_Replace", "RotationMode": "EBoneModificationMode::BMM_Replace",
+       "TranslationSpace": "EBoneControlSpace::BCS_ParentBoneSpace", "RotationSpace": "EBoneControlSpace::BCS_ParentBoneSpace"}
+copied = [dict(dump[0], ChildProperties=[{"Name": n} for n in ("AnimGraphNode_CopyPoseFromMesh", "AnimGraphNode_ModifyBone_4",
+                                                                 "AnimGraphNode_Root", "AnimGraphNode_ModifyBone_3")]),
+          {"Type": "X_AnimBP_C", "Name": "Default__X_AnimBP_C",
+           "Properties": {"AnimGraphNode_CopyPoseFromMesh": {}, "AnimGraphNode_ModifyBone_4": JAW,
+                          "AnimGraphNode_Root": {"Result": {"LinkID": 3}},
+                          "AnimGraphNode_ModifyBone_3": dict(JAW, BoneToModify={"BoneName": "dyn_tag"}, ComponentPose={"LinkID": 1})},
+           "SerializedSparseClassData": {"AnimGraphNode_ModifyBone_4": {"BoundFunction": "EvaluateGraphExposedInputs_X_ModifyBone_4"},
+                                         "AnimGraphNode_ModifyBone_3": {"BoundFunction": "None"}}}]
+copied_path = dump_path + ".copied.json"
+json.dump(copied, open(copied_path, "w", encoding="utf-8"))
+check("a script-filled ModifyBone is skipped", [n["bone"] for n in dr.nodes([copied_path])], ["dyn_tag"])
 print("[dynamics_check] %d passed, %d failed" % (PASSES[0], len(FAILS)))
 sys.exit(1 if FAILS else 0)
