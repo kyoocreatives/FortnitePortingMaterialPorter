@@ -12,8 +12,8 @@ Here a Geometry Nodes modifier makes the copies from the deformed mesh (after it
 fur follows the pose) on the faces whose material has a shell material, tagging each point with
 what the shell material reads (SHELL_LAYER, SHELL_LAYER_N, SHELL_COUNT, SHELL_OFFSET,
 SHELL_VECTOR). The materials' World Position Offset is Blender's displacement (built with
-"moves"). The Shells input sets how many layers are drawn (fewer: lighter, coarser fur) and
-Length scales the depth.
+"moves"). Each part draws its own asset's count and depth; the Shells input caps how many layers
+are drawn (fewer: lighter, coarser fur) and Length scales the depth.
 """
 import bpy
 
@@ -82,7 +82,8 @@ def prepare(context, mesh_object, shells, meta):
         if not shells.get("CastShadows"):
             no_shadow(shell)
         pairs.append({"base": base, "shell": shell, "depth": float(shells.get("Depth", 1.0)) * context.scale,
-                      "count": int(shells.get("Count", 16)), "moves": moves, "tuck": 0.02 * context.scale})
+                      "count": int(shells.get("Count", 16)), "moves": moves, "tuck": 0.02 * context.scale,
+                      "part": mesh_object})
 
 
 def no_shadow(mat):
@@ -124,8 +125,7 @@ def apply(context, objects):
                 continue
         except ReferenceError:      # a part joined into the body is gone
             continue
-        mats = {m for m in o.data.materials if m is not None}
-        mine = [p for p in pairs if p["base"] in mats]
+        mine = _pairs_of(o, pairs, objects)
         if not mine:
             continue
         count = max(p["count"] for p in mine)
@@ -139,7 +139,7 @@ def apply(context, objects):
             if p["shell"] not in o.data.materials[:]:
                 o.data.materials.append(p["shell"])
         mark_fur(o, mod, [p["shell"] for p in mine])
-        _log("%s: shell fur, %d shells over %s" % (o.name, count, ", ".join(p["base"].name for p in mine)))
+        _log("%s: shell fur, %s" % (o.name, ", ".join("%d shells of %g over %s" % (p["count"], p["depth"], p["base"].name) for p in mine)))
         # Cycles counts each shell a ray crosses (in and out, camera and shadow rays, through
         # overlapping parts such as a wrist under a furry cuff) as a transparent bounce. Past the
         # limit (8 by default) the fur, and what it shadows, goes black
@@ -148,6 +148,30 @@ def apply(context, objects):
         if scene is not None and hasattr(scene, "cycles") and scene.cycles.transparent_max_bounces < need:
             scene.cycles.transparent_max_bounces = need
             _log("Cycles' transparent bounces raised to %d (shell fur)" % need)
+
+
+def _alive(o):
+    try:
+        return o is not None and bool(o.name)
+    except ReferenceError:      # joined into another part
+        return False
+
+
+def _pairs_of(o, pairs, objects):
+    """The shells drawn on this mesh: per base material, the ones of its own part. Parts can share a
+    base material (MatchHockey's body and tail), each with its own count and depth: another part's
+    shells over that material stay on that part. A part joined into this mesh is gone, so its
+    shells (by base material) come along."""
+    mats = {m for m in o.data.materials if m is not None}
+    others = [x for x in objects if _alive(x) and x != o]
+    out = []
+    for base in dict.fromkeys(p["base"] for p in pairs if p["base"] in mats):
+        here = [p for p in pairs if p["base"] == base]
+        own = [p for p in here if _alive(p.get("part")) and p["part"] == o]
+        if not own:
+            own = [p for p in here if not any(_alive(p.get("part")) and p["part"] == x for x in others)] or here[:1]
+        out.extend(own)
+    return out
 
 
 def shell_group(name, pairs):
@@ -159,7 +183,7 @@ def shell_group(name, pairs):
     t.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
     shells = t.interface.new_socket("Shells", in_out='INPUT', socket_type='NodeSocketInt')
     shells.default_value, shells.min_value, shells.max_value = 16, 0, 64
-    shells.description = "How many layers, the mesh itself one (the game's nearest level of detail draws the asset's count)"
+    shells.description = "At most this many layers, the mesh itself one (each part draws its asset's count, the game's nearest level of detail)"
     length = t.interface.new_socket("Length", in_out='INPUT', socket_type='NodeSocketFloat')
     length.default_value, length.min_value = 1.0, 0.0
     length.description = "The shells' depth, of the asset's"
@@ -190,10 +214,14 @@ def shell_group(name, pairs):
         L.new(gi.outputs["Geometry"], sep.inputs["Geometry"]); L.new(sel.outputs[0], sep.inputs["Selection"])
         inst = node("GeometryNodeGeometryToInstance", -820)
         L.new(sep.outputs["Selection"], inst.inputs[0])
-        # layers 1 to Shells - 1 (layer 0 is the mesh itself, the base layer)
+        # this part's count (the asset's), at most Shells
+        count = node("ShaderNodeMath", -1000, -200, operation='MINIMUM', label="Count")
+        count.inputs[1].default_value = float(p["count"])
+        L.new(gi.outputs["Shells"], count.inputs[0])
+        # layers 1 to count - 1 (layer 0 is the mesh itself, the base layer)
         copies = node("ShaderNodeMath", -820, -200, operation='SUBTRACT')
         copies.inputs[1].default_value = 1.0
-        L.new(gi.outputs["Shells"], copies.inputs[0])
+        L.new(count.outputs[0], copies.inputs[0])
         dup = node("GeometryNodeDuplicateElements", -640, domain='INSTANCE')
         L.new(inst.outputs[0], dup.inputs["Geometry"]); L.new(copies.outputs[0], dup.inputs["Amount"])
         index = node("ShaderNodeMath", -640, -200, operation='ADD')
@@ -207,7 +235,7 @@ def shell_group(name, pairs):
         layer.inputs["Name"].default_value = SHELL_LAYER
         last = node("ShaderNodeMath", -280, -360, operation='SUBTRACT')
         last.inputs[1].default_value = 1.0
-        L.new(gi.outputs["Shells"], last.inputs[0])
+        L.new(count.outputs[0], last.inputs[0])
         span = node("ShaderNodeMath", -100, -360, operation='MAXIMUM')
         span.inputs[1].default_value = 1.0
         L.new(last.outputs[0], span.inputs[0])
@@ -223,7 +251,7 @@ def shell_group(name, pairs):
         offset = node("ShaderNodeVectorMath", 260, -400, operation='SCALE')
         L.new(whole.outputs[0], offset.inputs[0]); L.new(frac.outputs[0], offset.inputs["Scale"])
         geo = store(real.outputs[0], 80, SHELL_LAYER_N, frac.outputs[0])
-        geo = store(geo, 260, SHELL_COUNT, gi.outputs["Shells"])
+        geo = store(geo, 260, SHELL_COUNT, count.outputs[0])
         geo = store(geo, 440, SHELL_VECTOR, whole.outputs[0], kind='FLOAT_VECTOR')
         geo = store(geo, 620, SHELL_OFFSET, offset.outputs[0], kind='FLOAT_VECTOR')
         if not p.get("moves"):
