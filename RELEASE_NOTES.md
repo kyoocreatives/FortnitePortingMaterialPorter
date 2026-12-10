@@ -5,13 +5,7 @@ An unofficial fork of [FortnitePorting](https://github.com/h4lfheart/FortnitePor
 **Version numbers:** versions now read like `fpv-4.3.5/mpv-1.13.0`: the FortnitePorting version this fork is merged with, then the fork's own version. They replace `4.0.0-mp.N`.
 
 **This release**
-- Export a material onto any mesh from the Files tab, with the meshes the game shows it on, placed as the game does.
-- Newer face DNAs (HammerVice, VibrantShell, TinkerHale) read again, so their face board and jaw work.
-- Imported foliage moves in the wind.
-- Map textures keep their world projection per rectangle.
-- Ctrl+Z keeps texture-painted landscape maps, and grass masks wait for the terrain to leave Edit Mode.
-- 33.x meshes with 5.6 ray tracing data load.
-- UEFN project maps export their water bodies.
+- HammerVice's jaw no longer breaks when its anim blueprint's script-driven bone nodes are replayed (UE bridge renders).
 
 **What it adds**
 - Exact materials, rebuilt from each material's Unreal graph. *Settings > Blender > Prefer FP Shaders for Characters* keeps FortnitePorting's shaders for character materials it has one for.
