@@ -202,8 +202,7 @@ public partial class WorldPartitionMap : ObservableObject
             await RuntimeHash(worldPartitionRuntimeHash);
         }
 
-        var streamingObjectFiles = UEParse.Provider.Files.Where(kvp =>
-            kvp.Key.Contains($"{_world.Name}/_Generated_/StreamingObject", StringComparison.OrdinalIgnoreCase));
+        var streamingObjectFiles = await StreamingObjectFilesAsync(_world.Name);     // MP: one walk of the files for every map
         foreach (var (path, streamingObjectFile) in streamingObjectFiles)
         {
             var streamingObjectPackage = await UEParse.Provider.LoadPackageAsync(streamingObjectFile);
@@ -214,7 +213,7 @@ public partial class WorldPartitionMap : ObservableObject
         }
         
         Directory.CreateDirectory(ExportPath);
-        if (_drawnPreview) ShowKeptPreview();     // MP
+        if (_drawnPreview) await ShowKeptPreviewAsync();     // MP
         DataLoaded = true;
     }
 
@@ -333,6 +332,7 @@ public partial class WorldPartitionMap : ObservableObject
 
     public async Task ExportLandscapeMaps(EMapTextureExportType exportType, bool open = true)     // MP: public, open
     {
+        await EnsureLevelAsync();     // MP: a project map's world is read when first needed
         var heightTileInfos = new List<MapTextureTileInfo>();
         var weightmapTileInfos = new Dictionary<string, List<MapTextureTileInfo>>();
         

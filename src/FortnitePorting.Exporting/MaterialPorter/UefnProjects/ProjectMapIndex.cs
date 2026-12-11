@@ -110,11 +110,13 @@ public sealed class ProjectMapIndex
 
     static ProjectMapIndex Build(IFileProvider provider, IReadOnlyList<string> keys, string stamp, CancellationToken ct)
     {
+        using var reading = IdleTrim.Reading();     // the actors' classes resolve the same game packages
         var actors = new Actor?[keys.Count];
         var unreadable = 0;
         // layer instances (in the WorldDataLayers actor): layer path -> starts activated
         var activated = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        Parallel.For(0, keys.Count, new ParallelOptions { CancellationToken = ct }, i =>
+        // as many as there are cores: uncapped, it took every thread the pool added and the bridge's answers waited seconds
+        Parallel.For(0, keys.Count, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
         {
             try
             {

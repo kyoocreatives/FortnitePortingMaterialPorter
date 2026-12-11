@@ -28,16 +28,9 @@ public sealed class ProjectMap : WorldPartitionMap
         Project = project;
     }
 
-    // The map's world and level read off the UI thread first (an uncooked map resolves its imports as it's read; the
-    // Map page loads maps on the UI thread), then kept for the base load.
-    public override async Task Load()
-    {
-        await Task.Run(() =>
-        {
-            if (UEParse.Provider.TryLoadPackageObject<UWorld>(MapInfo.MapPath, out var world)) world.PersistentLevel?.Load();
-        });
-        await base.Load();
-    }
+    // Listed without reading the world: its level resolves every Verse and Blueprint import (RMV_Tycoon 20 s), and the
+    // cells come from the index when the map is opened.
+    public override Task Load() => LoadUnreadAsync();
 
     /// <summary>A grid map's path for a cell: the map's, with the cell after '#'.</summary>
     public static string CellOf(string gridMapPath) => gridMapPath.SubstringAfterLast('#');
@@ -95,6 +88,9 @@ public sealed class ProjectMap : WorldPartitionMap
 
     protected override List<string> PreviewLevels() =>
         Index?.Cells.Values.SelectMany(c => c).ToList() ?? [MapInfo.MapPath];
+
+    // an edit in UEFN changes the actor packages' stamp, not the map file
+    protected override string PreviewKey(List<string> levels) => base.PreviewKey(levels) + "|" + Index?.Stamp;
 
     /// <summary>The export meta for these cells: the Map page's toggles, and their actors in place of the map's level.</summary>
     public ExportDataMeta CellsExportMeta(IEnumerable<string> cells) =>

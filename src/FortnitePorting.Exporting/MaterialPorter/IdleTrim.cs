@@ -33,6 +33,31 @@ public static class IdleTrim
     /// <summary>Exports running now: a cache kept only while exports run reads this.</summary>
     public static bool IsExporting => Volatile.Read(ref _exporting) > 0;
 
+    static int _reading;
+
+    /// <summary>Other long reads of many packages (a map's picture drawn): the export caches kept while they run, without
+    /// starting a batch of exports (which drops them).</summary>
+    public static IDisposable Reading()
+    {
+        Interlocked.Increment(ref _reading);
+        return new Read();
+    }
+
+    /// <summary>Exports or reads running now: packages are kept.</summary>
+    public static bool KeepsPackages => IsExporting || Volatile.Read(ref _reading) > 0;
+
+    sealed class Read : IDisposable
+    {
+        int _ended;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _ended, 1) == 1) return;
+            Interlocked.Decrement(ref _reading);
+            CacheTimer.Change(KeepCaches, Timeout.InfiniteTimeSpan);
+        }
+    }
+
     /// <summary>Raised when a batch of exports starts and a few minutes after the last one: drop what was kept for exports.</summary>
     public static event Action? Trimming;
 
@@ -67,7 +92,7 @@ public static class IdleTrim
 
     static void DropCaches()
     {
-        if (Volatile.Read(ref _exporting) > 0 || Trimming is null) return;     // its end starts the wait again
+        if (KeepsPackages || Trimming is null) return;     // its end starts the wait again
         Trimming.Invoke();
         Collect("export caches dropped");
     }

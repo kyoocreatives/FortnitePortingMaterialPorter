@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Objects.Engine;
 using CUE4Parse.Utils;
@@ -53,7 +54,6 @@ public partial class WorldPartitionMap
 
     private bool _drawnPreview;
     public bool DrawnPreview => _drawnPreview;
-    private int _previewLevels;
     private CancellationTokenSource? _previewCancel;
     public bool SnapCells;      // cells on the grid's true squares, not FP's hand-placed snapping
     private static readonly SemaphoreSlim Drawing = new(1, 1);     // one map drawn at a time; the others wait
@@ -160,11 +160,47 @@ public partial class WorldPartitionMap
         return levels;
     }
 
-    // After Load: the kept picture, if it's this build's.
-    private void ShowKeptPreview()
+    /// <summary>Listed without reading its world (a UEFN project's: its cells come from its actors when it's opened).</summary>
+    protected async Task LoadUnreadAsync()
     {
-        _previewLevels = PreviewLevels().Count;
-        if (MapPreview.Cached(PreviewFolder, MapPreview.Key(UEParse.Provider, MapInfo.MapPath, _previewLevels)) is { } kept)
+        Grids = [];
+        await NeedsDrawnPreviewAsync();
+        WorldName = MapInfo.MapPath.SubstringAfterLast("/");
+        Directory.CreateDirectory(ExportPath);
+        DataLoaded = true;
+    }
+
+    // The world and its level, read off the UI thread (an uncooked map resolves its imports as it's read)
+    private async Task EnsureLevelAsync()
+    {
+        if (_level is not null) return;
+        await Task.Run(async () =>
+        {
+            _world = await UEParse.Provider.SafeLoadPackageObjectAsync<UWorld>(MapInfo.MapPath);
+            _level = await _world.PersistentLevel.LoadAsync<ULevel>();
+        });
+    }
+
+    // Every map's streaming objects from one walk of the provider's files (0.75 s, off the UI thread), walked again when they change
+    private static (object Files, int Count, List<KeyValuePair<string, GameFile>> Found)? _streamingObjects;
+
+    private static async Task<IEnumerable<KeyValuePair<string, GameFile>>> StreamingObjectFilesAsync(string worldName)
+    {
+        var files = UEParse.Provider.Files;
+        if (_streamingObjects is not { } kept || !ReferenceEquals(kept.Files, files) || kept.Count != files.Count)
+            _streamingObjects = kept = (files, files.Count, await Task.Run(() =>
+                files.Where(kvp => kvp.Key.Contains("/_Generated_/StreamingObject", StringComparison.OrdinalIgnoreCase)).ToList()));
+        return kept.Found.Where(kvp => kvp.Key.Contains($"{worldName}/_Generated_/StreamingObject", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // The kept picture is this one's while the map file and its level count are the same
+    protected virtual string PreviewKey(List<string> levels) => MapPreview.Key(UEParse.Provider, MapInfo.MapPath, levels.Count);
+
+    // After Load: the kept picture, if it's this build's (a 2048 px PNG read off the UI thread).
+    private async Task ShowKeptPreviewAsync()
+    {
+        var key = PreviewKey(PreviewLevels());
+        if (await Task.Run(() => MapPreview.Cached(PreviewFolder, key)) is { } kept)
             Show(kept);
     }
 
@@ -177,22 +213,27 @@ public partial class WorldPartitionMap
         PreviewStatus = "Waiting for another map's drawing...";
         Log.Information("[Material Porter] {Map}: drawing its map", MapInfo.Name);
         var levels = PreviewLevels();
-        var key = MapPreview.Key(UEParse.Provider, MapInfo.MapPath, levels.Count);
+        var key = PreviewKey(levels);
         _ = Task.Run(async () =>
         {
             var entered = false;
             try
             {
-                await Drawing.WaitAsync(cancel.Token);
-                entered = true;
-                Dispatcher.UIThread.Post(() => PreviewStatus = "Drawing a map...");
-                var picture = await MapPreview.DrawAsync(UEParse.Provider, MapInfo.MapPath, levels, PreviewFolder, key,
-                    (shown, status) => Dispatcher.UIThread.Post(() =>
-                    {
-                        if (cancel.IsCancellationRequested) return;
-                        if (shown is not null) Show(shown);
-                        PreviewStatus = status;
-                    }), cancel.Token);
+                // a project map's kept picture is only known once its actors are read (ShowKeptPreviewAsync can't find it)
+                var picture = MapPreview.Cached(PreviewFolder, key);
+                if (picture is null)
+                {
+                    await Drawing.WaitAsync(cancel.Token);
+                    entered = true;
+                    Dispatcher.UIThread.Post(() => PreviewStatus = "Drawing a map...");
+                    picture = await MapPreview.DrawAsync(UEParse.Provider, MapInfo.MapPath, levels, PreviewFolder, key,
+                        (shown, status) => Dispatcher.UIThread.Post(() =>
+                        {
+                            if (cancel.IsCancellationRequested) return;
+                            if (shown is not null) Show(shown);
+                            PreviewStatus = status;
+                        }), cancel.Token);
+                }
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (picture is not null) Show(picture);

@@ -48,7 +48,7 @@ public static class MapPreview
     public static async Task<bool> IsAnotherMapsAsync(IFileProvider provider, string? minimapPath, string mapPath)
     {
         if (string.IsNullOrEmpty(minimapPath)) return false;
-        var owners = await OwnersAsync(provider);
+        var owners = await Task.Run(() => OwnersAsync(provider));     // the map materials' JSON: 0.7 s, not on the UI thread
         return owners.TryGetValue(Name(minimapPath), out var owner) && !owner.Equals(Name(mapPath), StringComparison.OrdinalIgnoreCase);
     }
 
@@ -149,6 +149,7 @@ public static class MapPreview
     public static async Task<Picture?> DrawAsync(IFileProvider provider, string mapPath, IReadOnlyList<string> levels, string folder, string key,
         Action<Picture?, string> show, CancellationToken ct)
     {
+        using var reading = IdleTrim.Reading();
         var scan = new MapScan { Name = mapPath, Key = mapPath };
         var reader = new MapReader(new MapGame { Provider = provider }, new MapOptions { Instances = true, Landscape = true }, scan);
         var canvas = new Canvas();

@@ -20,17 +20,18 @@ public partial class HybridFileProvider
 
     public override IPackage LoadPackage(GameFile file) =>
         file is OsGameFile os ? Loose(os, () => base.LoadPackage(file))
-        : FortnitePorting.Exporting.MaterialPorter.IdleTrim.IsExporting ? Exported(file, () => base.LoadPackage(file))
+        : FortnitePorting.Exporting.MaterialPorter.IdleTrim.KeepsPackages ? Exported(file, () => base.LoadPackage(file))
         : base.LoadPackage(file);
 
     // (the loose read is synchronous: blocking on base.LoadPackageAsync deadlocks when called from the UI thread)
     public override async Task<IPackage> LoadPackageAsync(GameFile file) =>
         file is OsGameFile os ? Loose(os, () => base.LoadPackage(file))
-        : FortnitePorting.Exporting.MaterialPorter.IdleTrim.IsExporting ? Exported(file, () => base.LoadPackage(file))
+        : FortnitePorting.Exporting.MaterialPorter.IdleTrim.KeepsPackages ? Exported(file, () => base.LoadPackage(file))
         : await base.LoadPackageAsync(file);
 
     // Game packages while exports run: every import resolution reloads the imported package's header and every material
-    // instance its parents, so a map export read the same masters thousands of times. One batch of exports only (IdleTrim).
+    // instance its parents, so a map export read the same masters thousands of times. One batch of exports only (IdleTrim);
+    // a map's picture drawn keeps them too (each project actor resolved its class's package again).
     const long ExportCacheBytes = 1L << 30;
     readonly ConcurrentDictionary<string, Lazy<IPackage>> _exported = new(StringComparer.OrdinalIgnoreCase);
     long _exportedBytes;

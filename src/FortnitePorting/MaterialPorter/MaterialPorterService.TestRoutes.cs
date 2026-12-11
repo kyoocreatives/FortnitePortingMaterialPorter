@@ -391,12 +391,16 @@ public partial class MaterialPorterService
         if (route == "fork-map-preview")
         {
             // The Map page on a map (name=; none: the list), its drawn preview awaited (wait= seconds, 600), rendered to path=.
+            // keep=1: the window left as it is (a quiet instance stays minimized).
             var window = AppServices.App.Lifetime.MainWindow!;
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
-                window.WindowState = Avalonia.Controls.WindowState.Normal;
-                window.Width = 1600;
-                window.Height = 950;
+                if (query["keep"] != "1")
+                {
+                    window.WindowState = Avalonia.Controls.WindowState.Normal;
+                    window.Width = 1600;
+                    window.Height = 950;
+                }
                 AppServices.Navigation.App.Open<Views.MapView>();
             });
             var maps = AppServices.MapVM;

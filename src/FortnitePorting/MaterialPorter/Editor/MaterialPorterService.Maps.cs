@@ -113,9 +113,10 @@ public partial class MaterialPorterService
         if (state is not null) return new { loading = true, status = state.Length == 0 ? "Loading " + map.MapInfo.Name + "..." : state };
 
         var markers = await PoiMarkersAsync(map.MapInfo.MapPath);
+        var bitmap = await OnUI(() => map.MapBitmap!);
+        var image = await Task.Run(() => MapImage(map, bitmap));     // a 2048 px PNG: 1-2 s of encoding
         return await OnUI(() =>
         {
-            var image = MapImage(map);
             var (w, h) = (map.MapBitmap!.PixelSize.Width, map.MapBitmap.PixelSize.Height);
             var info = map.MapInfo;
             // where the page centres a cell's square: at half its margin from the picture's centre
@@ -154,16 +155,16 @@ public partial class MaterialPorterService
     }
 
     // The map's picture as a PNG for Blender, written again only when the page's picture changed.
-    private static string MapImage(WorldPartitionMap map)
+    private static string MapImage(WorldPartitionMap map, Bitmap bitmap)
     {
-        if (MapImages.TryGetValue(map, out var kept) && ReferenceEquals(kept.Bitmap, map.MapBitmap) && File.Exists(kept.Path))
+        if (MapImages.TryGetValue(map, out var kept) && ReferenceEquals(kept.Bitmap, bitmap) && File.Exists(kept.Path))
             return kept.Path;
         var folder = Path.Combine(map.MapsFolder.FullName, map.WorldName);
         Directory.CreateDirectory(folder);
         // maps whose paths end alike share the folder: the file is named after the whole path
         var path = Path.Combine(folder, $"Editor_Map_{Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(map.MapInfo.MapPath.ToLowerInvariant())))[..8]}.png");
-        map.MapBitmap!.Save(path);
-        MapImages[map] = (map.MapBitmap, path);
+        bitmap.Save(path);
+        MapImages[map] = (bitmap, path);
         return path;
     }
 
@@ -298,7 +299,7 @@ public partial class MaterialPorterService
         {
             if (kind == "minimap")
             {
-                var path = await OnUI(() => map.MapBitmap is null ? null : MapImage(map));
+                var path = await OnUI(() => map.MapBitmap) is { } bitmap ? await Task.Run(() => MapImage(map, bitmap)) : null;
                 if (path is not null) files.Add(new { kind, path });
                 continue;
             }
