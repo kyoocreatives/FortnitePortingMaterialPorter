@@ -77,7 +77,7 @@ public static class ShaderMapHints
     // but expects an FMaterialShaderMapId that Fortnite's cooked maps no longer carry, so the read starts below it:
     // FShaderMapBase.Deserialize straight after the two flags. The maps follow the name table, which starts with the
     // type layout names; the package bytes give it away.
-    static List<FMaterialShaderMap> ReadMaps(global::CUE4Parse.FileProvider.IFileProvider provider, string master, JObject debug)
+    internal static List<FMaterialShaderMap> ReadMaps(global::CUE4Parse.FileProvider.IFileProvider provider, string master, JObject debug)
     {
         var maps = new List<FMaterialShaderMap>();
         var path = master.LastIndexOf('.') > master.LastIndexOf('/') ? master[..master.LastIndexOf('.')] : master;
@@ -281,7 +281,18 @@ public static class ShaderMapHints
         {
             Textures = h.Textures, UsedScalars = h.UsedScalars, UsedVectors = h.UsedVectors, Preshaders = h.Preshaders,
             Note = h.Note, Debug = h.Debug, Programs = h.Programs, Numeric = h.Numeric,
+            Evaluations = h.Evaluations, Preshader2 = h.Preshader2, Preshader2Names = h.Preshader2Names, BufferFloats = h.BufferFloats,
         };
+        // each buffer parameter's value under this instance chain, else the master's default; a scalar and a vector
+        // can share a name, so the default's size says which one this is
+        for (var i = 0; i < h.Evaluations.Count; i++)
+        {
+            var name = h.Evaluations[i].Param;
+            var vector = h.ParamDefaults[i].Length > 1;
+            copy.ParamDefaults.Add(name != null && !vector && scalars.TryGetValue(name, out var sc) ? [(float) sc]
+                : name != null && vector && vectors.TryGetValue(name, out var vc) ? vc.Select(v => (float) v).ToArray()
+                : h.ParamDefaults[i]);
+        }
         var undecoded = new SortedSet<string>();
         foreach (var program in h.Programs)
         {

@@ -13,6 +13,7 @@ namespace FortnitePorting.MaterialPorter;
 // GET /collection?path=...         {"scalars", "vectors"}
 // GET /material?path=...           the instance, described
 // GET /find-materials?path=A,B     {"A": [object path, ...]}  material assets by name
+// GET /shader-code?path=...        {"pixel", "vertex", "shader"}  its master's base pass shaders (base64 DXIL), hints
 // GET /file?path=C:\...            the bytes of a file the app exported
 // /file is for a Blender that can't see the app's files where the app sees them (Windows redirects
 // a packaged launcher's AppData writes to a private folder). Serves only files inside the app's data folder.
@@ -83,6 +84,7 @@ public sealed class Bridge : IDisposable
                 "collection" => await materials.CollectionAsync(Need(path)),
                 "material" => (await materials.DescribeAsync(Need(path))).ToJson(),
                 "find-materials" => await materials.FindMaterialsAsync(Need(path).Split(',')),
+                "shader-code" => await materials.ShaderCodeAsync(Need(path)),
                 _ => Extra != null && await Extra(route, q) is { } extra ? extra : throw new KeyNotFoundException("no route " + route),
             };
             // polled routes aren't logged: they'd bury what they poll for

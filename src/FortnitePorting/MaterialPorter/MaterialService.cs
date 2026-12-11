@@ -39,7 +39,7 @@ public sealed class MaterialInfo
     /// <summary>What the master's compiled shader (inline shader map) uses: textures sampled, parameters read (for fallbacks).</summary>
     public ShaderHints Shader { get; set; }
 
-    static readonly JsonSerializer Snake = JsonSerializer.Create(new JsonSerializerSettings
+    internal static readonly JsonSerializer Snake = JsonSerializer.Create(new JsonSerializerSettings
     {
         ContractResolver = new Newtonsoft.Json.Serialization.DefaultContractResolver
         {
@@ -795,6 +795,42 @@ public sealed class MaterialService
     // ------------------------------------------------------------ collections
     /// <summary>A material parameter collection's values {"scalars": {..}, "vectors": {..}}: defaults, overlaid with what the season's day sequence gives at <see cref="TimeOfDay"/>.</summary>
     // FortniteMaterialParameters' sky and cloud colours are black placeholders that the sequence drives.
+    /// <summary>A material's compiled base pass shaders (its master's, base64 DXIL) and shader hints under its chain's values,
+    /// for the UE bridge to translate when the master has no graph.</summary>
+    public async Task<object> ShaderCodeAsync(string path)
+    {
+        var info = await ChainAsync(path);
+        await Locked(() => CookedDefaultsAsync(info));
+        var code = await Locked(() => Task.FromResult(ShaderCode.Read(game.Provider, info.Master)))
+                   ?? throw new KeyNotFoundException("no base pass shaders for " + info.Master);
+        return new
+        {
+            master = info.Master, platform = code.Platform, vertex_factory = code.VertexFactory,
+            pixel_type = code.PixelType, pixel = Convert.ToBase64String(code.Pixel ?? []),
+            vertex_type = code.VertexType, vertex = code.Vertex == null ? null : Convert.ToBase64String(code.Vertex),
+            shader = info.Shader == null ? null : JObject.FromObject(info.Shader, MaterialInfo.Snake),
+            collections = await Locked(() => ShaderCollectionsAsync(info.Master)),
+        };
+    }
+
+    // The master's parameter collections in binding order (each a uniform buffer: its scalars packed four to a
+    // register, then one register per vector), with their parameters' names and ids.
+    async Task<List<object>> ShaderCollectionsAsync(string master)
+    {
+        var ced = (await MainExportAsync(master))["CachedExpressionData"];
+        var paths = (ced?["ParameterCollectionValues"] as JArray ?? new JArray())
+            .Select(v => (string)v["AssetPathName"]).Where(v => !string.IsNullOrEmpty(v)).Distinct().ToList();
+        var list = new List<object>();
+        foreach (var path in paths)
+        {
+            var p = (await MainExportAsync(path))["Properties"] as JObject ?? new JObject();
+            object[] Of(string key) => (p[key] as JArray ?? new JArray())
+                .Select(e => (object)new { name = (string)e["ParameterName"], id = (string)e["Id"] }).ToArray();
+            list.Add(new { path, scalars = Of("ScalarParameters"), vectors = Of("VectorParameters") });
+        }
+        return list;
+    }
+
     public Task<JObject> CollectionAsync(string path) => Locked(async () =>
     {
         var p = (await MainExportAsync(path))["Properties"] as JObject ?? new JObject();
