@@ -8,10 +8,12 @@ public class ExportWrapStyle : ExportStyleBase
     public string? Path;
 }
 
-/// <summary>Whether a pickaxe's own effects (trail, swing, idle) go with it.</summary>
+/// <summary>Whether an item's own effects go with it: all of them, or one picked from a weapon's list (its system path and row label).</summary>
 public class ExportEffectsStyle : ExportStyleBase
 {
     public bool On;
+    public string? System;
+    public string? Label;
 }
 
 /// <summary>A weapon mod picked for a slot: the mod item's path, "" for none, null for the weapon's own.</summary>

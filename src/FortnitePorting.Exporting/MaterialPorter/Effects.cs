@@ -245,30 +245,6 @@ public static class Effects
         return trails;
     }
 
-    /// <summary>
-    /// A weapon actor class's Niagara components, its own and its parents': (component, socket on the weapon, whether it plays by
-    /// itself rather than on a game event).
-    /// </summary>
-    public static List<(UObject Component, string? Socket, bool Auto)> WeaponComponents(UObject? actorClass)
-    {
-        var found = new List<(UObject, string?, bool)>();
-        for (var guard = 0; actorClass is UBlueprintGeneratedClass && guard < 6; guard++)
-        {
-            var exports = actorClass.Owner?.GetExports().ToList() ?? [];
-            foreach (var component in exports.Where(e => e.ExportType == "NiagaraComponent"))
-            {
-                if (!Named(component.GetOrDefault<FPackageIndex?>("Asset")?.Name is { } asset ? new FName(asset) : default)) continue;
-                if (found.Any(f => f.Item1.Name == component.Name)) continue;
-                // the construction script node that owns the component says what it is attached to
-                var node = exports.FirstOrDefault(e => e.ExportType == "SCS_Node" && e.GetOrDefault<FPackageIndex?>("ComponentTemplate")?.Name == component.Name);
-                var socket = node?.GetOrDefault<FName>("AttachToName") ?? default;
-                found.Add((component, Named(socket) ? socket.Text : null, component.GetOrDefault("bAutoActivate", true)));
-            }
-            actorClass = (actorClass as UBlueprintGeneratedClass)?.SuperStruct?.Load<UObject>();
-        }
-        return found;
-    }
-
     /// <summary>A sprite definition's DataList entry for its own effect (beside its SkeletalMesh and Material).</summary>
     public const string SpriteEffect = "NiagaraSystem";
 
@@ -292,10 +268,10 @@ public static class Effects
             case EExportType.Sprite:
                 return Shown(item.GetDataListItem<FSoftObjectPath>(SpriteEffect)) is not null ? ["idle"] : [];
             case EExportType.Item:
-                var components = WeaponComponents(item.GetOrDefault<UObject?>("WeaponActorClass") ?? item.GetDataListItem<UObject?>("WeaponActorClass"));
+                var found = ItemEffects.Find(item);
                 var names = new List<string>();
-                if (components.Any(c => c.Auto)) names.Add("idle");
-                if (components.Any(c => !c.Auto)) names.Add("event effects");
+                if (found.Any(c => c.Role == "idle")) names.Add("idle");
+                if (found.Any(c => c.Role != "idle")) names.Add("event effects");
                 return names;
             default:
                 return [];
@@ -314,8 +290,7 @@ public static class Effects
                 BaseParts(item, type).Select(p => Shown(p.GetOrDefault<FSoftObjectPath>(PartEffect))).Concat(StyleSystems(item).Select(s => s.System)),
             EExportType.Glider => GliderTrails(item).Select(t => Shown(t.System)),
             EExportType.Sprite => [Shown(item.GetDataListItem<FSoftObjectPath>(SpriteEffect))],
-            EExportType.Item => WeaponComponents(item.GetOrDefault<UObject?>("WeaponActorClass") ?? item.GetDataListItem<UObject?>("WeaponActorClass"))
-                .Select(c => c.Component.GetOrDefault<UObject?>("Asset")),
+            EExportType.Item => ItemEffects.Find(item).Select(f => f.System),
             _ => []
         };
         return systems.OfType<UObject>().DistinctBy(s => s.GetPathName()).ToList();

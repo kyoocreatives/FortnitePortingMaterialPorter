@@ -51,7 +51,7 @@ public partial class ExportContext
             {
                 WeaponComponentLook(defaults, "WeaponMesh", meshes, 0);
                 WeaponComponentLook(defaults, "LeftHandWeaponMesh", meshes, 1);
-                if (EffectsPick) WeaponEffects(actorClass, meshes[0]);
+                if (EffectsPick) WeaponEffects(weaponDefinition, meshes[0]);
             }
 
             WeaponModMeshes(weaponDefinition, meshes[0]);

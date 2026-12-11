@@ -39,7 +39,10 @@ public partial class MeshExport
     {
         Context.StartPrefetch(asset);
         Context.WrapPick = styles.OfType<MaterialPorter.ExportWrapStyle>().FirstOrDefault()?.Path;
-        Context.EffectsPick = styles.OfType<MaterialPorter.ExportEffectsStyle>().Any(s => s.On);
+        var effects = styles.OfType<MaterialPorter.ExportEffectsStyle>().Where(s => s.On).ToList();
+        Context.EffectsPick = effects.Count > 0;
+        Context.EffectsOnly = effects.Count > 0 && effects.All(s => s.System is not null)
+            ? effects.SelectMany(s => new[] { s.System!, s.Label ?? "" }).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
         Context.WeaponModPicks = styles.OfType<MaterialPorter.ExportWeaponModStyle>().Where(s => s.Path is not null)
             .GroupBy(s => s.Slot).ToDictionary(g => g.Key, g => g.Last().Path!);
     }
