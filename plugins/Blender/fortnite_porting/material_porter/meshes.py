@@ -18,8 +18,8 @@ def import_exact_colors(options, path):
     """UEFormat's import with COL0 as UE's shaders read it, the byte / 255. UEFormat's byte colour attribute keeps sRGB
     bytes, which miss a third of the values above 75 by one: LEGO's colour index then reads its palette neighbour.
     Such a COL0 becomes a float colour."""
-    from ..ueformat.importer.import_context import UEFormatImport
-    obj, dto = UEFormatImport(options).import_file_with_dto(path)
+    from .model_build import import_file_with_dto
+    obj, dto = import_file_with_dto(options, path)
     lods = getattr(dto, "lods", None)
     if obj is None or not lods:
         return obj
