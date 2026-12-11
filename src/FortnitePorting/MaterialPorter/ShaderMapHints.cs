@@ -67,7 +67,9 @@ public static class ShaderMapHints
         var path = master.LastIndexOf('.') > master.LastIndexOf('/') ? master[..master.LastIndexOf('.')] : master;
         if (!provider.TrySavePackage(path, out var files)) return maps;
         // a package is one file (zen) or a header plus exports (legacy): the shader maps are in the exports
-        var data = files.OrderBy(f => f.Key.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) ? 0 : 1).SelectMany(f => f.Value).ToArray();
+        // (the editor-only .o.uasset some packages come with holds no shader map)
+        var data = files.Where(f => !f.Key.EndsWith(".o.uasset", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => f.Key.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) ? 0 : 1).SelectMany(f => f.Value).ToArray();
         var marker = System.Text.Encoding.ASCII.GetBytes("FMaterialShaderMapContent\0");
         var at = data.AsSpan().IndexOf(marker);
         if (at < 12) return maps;
@@ -84,6 +86,7 @@ public static class ShaderMapHints
                 if (!proxy.ReadBoolean() || !proxy.ReadBoolean()) continue;      // bCooked, bValid
                 var map = new FMaterialShaderMap();
                 ((FShaderMapBase)map).Deserialize(proxy);                         // not FMaterialShaderMap's own: that reads a ShaderMapId first
+                if (proxy.Game >= global::CUE4Parse.UE4.Versions.EGame.GAME_UE6_0) map.ShaderMapId = new FMaterialShaderMapId(proxy);   // UE 6 writes it after each map
                 maps.Add(map);
             }
             catch (Exception e)
