@@ -380,6 +380,7 @@
                                                                    Classes="BodyStrongTextBlockStyle" />
 
                                                         <mp:StyleSwitch Grid.Row="2" IsVisible="{Binding IsSwitch}" />     <!-- MP: a switch instead of a list (ShowsList below) -->
+                                                        <mp:StyleChecklist Grid.Row="2" IsVisible="{Binding IsChecklist}" />     <!-- MP: rows to tick (a weapon's effects) -->
                                                         <DropDownButton Grid.Row="2" Margin="{ext:Space 1, 0}"
                                                                         HorizontalAlignment="Stretch"
                                                                         CornerRadius="12"
@@ -535,7 +536,7 @@
                                                                  SelectedIndex="{Binding SelectedStyleIndex, Mode=TwoWay}"
                                                                  ItemsSource="{Binding StyleDatas}"
                                                                  HorizontalAlignment="Center"
-                                                                 IsVisible="{Binding MultiSelect}">
+                                                                 IsVisible="{Binding ShowsTiles}">     <!-- MP: ShowsTiles: a checklist draws its own rows -->
                                                             <ListBox.ItemsPanel>
                                                                 <ItemsPanelTemplate>
                                                                     <WrapPanel VerticalAlignment="Top"

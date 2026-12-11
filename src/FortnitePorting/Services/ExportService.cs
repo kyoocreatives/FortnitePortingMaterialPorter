@@ -341,6 +341,7 @@ public class ExportService(
             WrapStyleData wrap => new Exporting.MaterialPorter.ExportWrapStyle { Path = wrap.Path },
             WeaponModStyleData mod => new Exporting.MaterialPorter.ExportWeaponModStyle { Slot = mod.Slot, Path = mod.Path },
             EffectsStyleData effects => new Exporting.MaterialPorter.ExportEffectsStyle { On = effects.On },
+            ItemEffectStyleData effect => new Exporting.MaterialPorter.ExportEffectsStyle { On = true, System = effect.SystemPath, Label = effect.StyleName },
             AssetColorStyleData colorStyle => new ExportColorStyle
             {
                 StyleData = colorStyle.StyleData,

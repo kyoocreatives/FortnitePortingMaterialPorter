@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.Assets.Objects;
 using CUE4Parse.UE4.Objects.Core.i18N;
@@ -132,6 +133,11 @@ public partial class AssetInfo
         var item = Asset.CreationData.Object;
         var type = Asset.CreationData.ExportType;
         if (item is null || type is not (EExportType.Pickaxe or EExportType.Backpack or EExportType.Outfit or EExportType.Glider or EExportType.Item or EExportType.Sprite)) return;
+        if (type is EExportType.Item)
+        {
+            AddItemEffects(item);
+            return;
+        }
         _ = Task.Run(async () =>
         {
             try
@@ -153,6 +159,45 @@ public partial class AssetInfo
                 Log.Warning(e, "[Material Porter] effect styles for {Name}", item.Name);
             }
         });
+    }
+
+    // A weapon's or thrown item's effects as rows to tick (ItemEffects.Find): none picked, as FP exports it. The plugin puts
+    // them on the item's sockets; event ones (a grenade's explosion) wait for Replay Effect.
+    private void AddItemEffects(UObject item)
+    {
+        // an item's styles are sibling item definitions (their own projectile): their effects are listed too, once by label
+        var items = StyleInfos.SelectMany(i => i.StyleDatas.OfType<ObjectStyleData>()).Select(d => d.StyleData).Prepend(item).ToList();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var found = items.SelectMany(ItemEffects.Find).DistinctBy(f => f.Label, StringComparer.OrdinalIgnoreCase).ToList();
+                if (found.Count == 0) return;
+                var rows = found.Select(f => new ItemEffectStyleData(f.Label, f.Path, When(f), Tip(f))).ToList();
+                var info = new AssetStyleInfo("Effects", rows, multiSelect: true)
+                {
+                    IsChecklist = true,
+                    RequiredSelection = false,
+                    SelectedStyleIndex = -1,
+                    SwitchNote = Effects.GpuNote(found.Select(f => f.System).ToList()) ?? string.Empty
+                };
+                await Dispatcher.UIThread.InvokeAsync(() => StyleInfos.Add(info));
+            }
+            catch (Exception e)
+            {
+                Log.Warning(e, "[Material Porter] item effects for {Name}", item.Name);
+            }
+        });
+
+        static string When(ItemEffects.Found f)
+        {
+            var when = f.Role == "idle" ? "idle" : "event";
+            return Effects.Emitters(f.System).All(e => e.Sim == "GPU") ? when + ", GPU" : when;
+        }
+
+        static string Tip(ItemEffects.Found f) =>
+            $"{f.System.Name}{(f.Thrown ? ", on the thrown projectile" : "")}{(f.Socket is { } socket ? $", on {socket}" : "")}"
+            + (f.Role == "idle" ? "" : ". The game plays it on an event: Replay Effect plays it in Blender.");
     }
 
     // A weapon's mod slots (Optic, Magazine, Barrel, Underbarrel: its own mod, none, or a mod that allows it) and the wrap

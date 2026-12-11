@@ -15,6 +15,11 @@ public partial class AssetStyleInfo
 
     public bool ShowsList => !MultiSelect && !IsSwitch;
 
+    /// <summary>A list of rows to tick (a weapon's effects) instead of icon tiles; shown even with one row.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowsTiles), nameof(IsVisible))] private bool _isChecklist;
+
+    public bool ShowsTiles => MultiSelect && !IsChecklist;
+
     public bool SwitchOn
     {
         get => SelectedStyleIndex == 1;

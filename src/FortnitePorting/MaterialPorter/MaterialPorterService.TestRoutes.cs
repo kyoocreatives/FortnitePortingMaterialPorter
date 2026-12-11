@@ -581,12 +581,15 @@ public partial class MaterialPorterService
                 foreach (var pick in (query["pick"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split(':', 2)).Where(x => x.Length == 2))
                 {
                     var channel = info.StyleInfos.First(c => c.ChannelName == pick[0]);
-                    channel.SelectedStyleIndex = channel.StyleDatas.ToList().FindIndex(d => d.StyleName == pick[1]);
+                    // a checklist's picks: names joined by "|", * for all
+                    if (channel.IsChecklist)
+                        foreach (var row in channel.StyleDatas.Where(d => pick[1] == "*" || pick[1].Split('|').Contains(d.StyleName))) channel.SelectedItems.Add(row);
+                    else channel.SelectedStyleIndex = channel.StyleDatas.ToList().FindIndex(d => d.StyleName == pick[1]);
                 }
                 var page = info.StyleInfos.Select(c => new
                 {
-                    c.ChannelName, options = c.StyleDatas.Count, c.IsPicker, c.IsSwitch, c.SwitchNote, selected = c.SelectedStyle.StyleName,
-                    images = c.StyleDatas.Count(d => d.StyleDisplayImage is not null), first = c.StyleDatas.Take(6).Select(d => d.StyleName),
+                    c.ChannelName, options = c.StyleDatas.Count, c.IsPicker, c.IsSwitch, c.SwitchNote, selected = c.MultiSelect ? string.Join("|", c.SelectedItems.Select(d => d.StyleName)) : c.SelectedStyle.StyleName,
+                    images = c.StyleDatas.Count(d => d.StyleDisplayImage is not null), first = c.StyleDatas.Take(c.IsChecklist ? 30 : 6).Select(d => d is Models.Assets.ItemEffectStyleData e ? $"{e.StyleName} [{e.When}] {e.Tip}" : d.StyleName),
                 }).ToList();
                 if (query["export"] != "1") return JToken.FromObject(new { path = item.CreationData.Object!.GetPathName(), page });
                 var convert = typeof(ExportService).GetMethod("ConvertStyles", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
@@ -596,6 +599,12 @@ public partial class MaterialPorterService
                 var pageData = await Task.Run(() => pageSession.RunAsync(() => [pageSession.CreateExport(item.CreationData.Object!.Name, item.CreationData.Object, item.CreationData.ExportType, styles)]));
                 return new JRaw(JsonConvert.SerializeObject(new { page, pageData.Exports }));
             });
+        }
+        if (route == "fork-item-effects")
+        {
+            // an item's effects as its page lists them (path=<item definition>)
+            var item = await Game.Provider.LoadPackageObjectAsync(query["path"] ?? throw new ArgumentException("path missing"));
+            return JToken.FromObject(ItemEffects.Find(item).Select(f => new { f.Label, f.Role, f.Path, f.Socket, f.Thrown, place = f.Place?.Translation.ToString() }));
         }
         if (route == "fork-weapon-mods")
         {

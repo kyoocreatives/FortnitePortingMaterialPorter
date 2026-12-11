@@ -25,7 +25,7 @@ public partial class AssetStyleInfo : ObservableObject
 {
     [ObservableProperty] private string _channelName;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsVisible))] private ObservableCollection<BaseStyleData> _styleDatas = [];
-    public bool IsVisible => StyleDatas.Count > 1;
+    public bool IsVisible => StyleDatas.Count > 1 || IsChecklist && StyleDatas.Count > 0;     // MP
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectionMode))] private bool _multiSelect = false;
     public SelectionMode SelectionMode => MultiSelect ? SelectionMode.Multiple : SelectionMode.Single;
