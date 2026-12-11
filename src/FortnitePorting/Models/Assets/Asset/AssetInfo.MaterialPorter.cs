@@ -171,15 +171,16 @@ public partial class AssetInfo
         {
             try
             {
+                await CueIndex.Ready();
                 var found = items.SelectMany(ItemEffects.Find).DistinctBy(f => f.Label, StringComparer.OrdinalIgnoreCase).ToList();
                 if (found.Count == 0) return;
-                var rows = found.Select(f => new ItemEffectStyleData(f.Label, f.Path, When(f), Tip(f))).ToList();
+                var rows = found.Select(f => new ItemEffectStyleData(f.Label, f.Path, When(f), Tip(f), !f.Cascade)).ToList();
                 var info = new AssetStyleInfo("Effects", rows, multiSelect: true)
                 {
                     IsChecklist = true,
                     RequiredSelection = false,
                     SelectedStyleIndex = -1,
-                    SwitchNote = Effects.GpuNote(found.Select(f => f.System).ToList()) ?? string.Empty
+                    SwitchNote = Effects.GpuNote(found.Where(f => !f.Cascade).Select(f => f.System).ToList()) ?? string.Empty
                 };
                 await Dispatcher.UIThread.InvokeAsync(() => StyleInfos.Add(info));
             }
@@ -191,13 +192,18 @@ public partial class AssetInfo
 
         static string When(ItemEffects.Found f)
         {
-            var when = f.Role == "idle" ? "idle" : "event";
+            if (f.Cascade) return "Cascade";
+            var when = f.Cue is not null ? "cue" : f.Role == "idle" ? "idle" : "event";
             return Effects.Emitters(f.System).All(e => e.Sim == "GPU") ? when + ", GPU" : when;
         }
 
-        static string Tip(ItemEffects.Found f) =>
-            $"{f.System.Name}{(f.Thrown ? ", on the thrown projectile" : "")}{(f.Socket is { } socket ? $", on {socket}" : "")}"
-            + (f.Role == "idle" ? "" : ". The game plays it on an event: Replay Effect plays it in Blender.");
+        static string Tip(ItemEffects.Found f) => string.Join(". ", new[]
+        {
+            $"{f.System.Name}{(f.Thrown ? ", on the thrown projectile" : "")}{(f.Socket is { } socket ? $", on {socket}" : "")}",
+            f.Trigger is { } trigger ? $"Played by GameplayCue {trigger}" : null,
+            f.Cascade ? "A Cascade (legacy) particle system: only Niagara systems export, so it can't be imported"
+                : f.Role == "idle" ? null : "The game plays it on an event: Replay Effect plays it in Blender",
+        }.OfType<string>());
     }
 
     // A weapon's mod slots (Optic, Magazine, Barrel, Underbarrel: its own mod, none, or a mod that allows it) and the wrap

@@ -16,8 +16,12 @@ public partial class ItemEffectStyleData : BaseStyleData
 
     public string Tip { get; }
 
-    public ItemEffectStyleData(string label, string systemPath, string when, string tip)
+    /// <summary>Whether it exports (a Cascade system is listed, not exported).</summary>
+    public bool Importable { get; }
+
+    public ItemEffectStyleData(string label, string systemPath, string when, string tip, bool importable)
     {
+        Importable = importable;
         StyleName = label;
         SystemPath = systemPath;
         When = when;
@@ -28,7 +32,7 @@ public partial class ItemEffectStyleData : BaseStyleData
     public override async Task CopyPath() => await App.Clipboard.SetTextAsync(SystemPath);
 
     /// <summary>The effect by itself, as the Effects tab exports it.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(Importable))]
     public async Task ExportAlone()
     {
         if (!AppServices.UEParse.Provider!.TryLoadPackageObject(SystemPath, out var system)) return;

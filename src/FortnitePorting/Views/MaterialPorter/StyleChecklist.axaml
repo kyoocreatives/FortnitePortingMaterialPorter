@@ -18,11 +18,13 @@
                     <Setter Property="Padding" Value="0" />
                     <Setter Property="MinHeight" Value="24" />
                     <Setter Property="CornerRadius" Value="4" />
+                    <!-- a row that can't export (Cascade): listed, greyed, its tooltip says why -->
+                    <Setter Property="IsEnabled" Value="{ReflectionBinding Importable}" />
                 </Style>
             </ListBox.Styles>
             <ListBox.ItemTemplate>
                 <DataTemplate DataType="assets:ItemEffectStyleData">
-                    <Grid ColumnDefinitions="Auto,*,Auto" Background="Transparent" ToolTip.Tip="{Binding Tip}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" Background="Transparent" ToolTip.Tip="{Binding Tip}" ToolTip.ShowOnDisabled="True">
                         <CheckBox Grid.Column="0" MinWidth="0" MinHeight="24" Padding="0" Margin="0,0,6,0" IsHitTestVisible="False" Focusable="False"
                                   IsChecked="{Binding $parent[ListBoxItem].IsSelected}" />
                         <TextBlock Grid.Column="1" Text="{Binding StyleName}" VerticalAlignment="Center" FontWeight="Normal"
