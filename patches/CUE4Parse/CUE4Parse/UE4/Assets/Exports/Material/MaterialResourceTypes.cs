@@ -760,7 +760,12 @@ public class FUniformExpressionSet
         UniformTextureParameters = new FMaterialTextureParameterInfo[materialTextureParameterTypeCount][];
         if (Ar.Game >= GAME_UE5_0)
         {
-            if (Ar.Game >= GAME_UE5_6 && Ar.Game != GAME_GearsofWarEDay) UniformParameterEvaluations = Ar.ReadArray<FMaterialUniformParameterEvaluation>();
+            if (Ar.Game >= GAME_UE5_6 && Ar.Game != GAME_GearsofWarEDay)
+                UniformParameterEvaluations = Ar.ReadArray(() => new FMaterialUniformParameterEvaluation
+                {
+                    ParameterIndex = Ar.Read<ushort>(), BufferOffset = Ar.Read<ushort>(),
+                    ComponentCount = Ar.Game >= GAME_UE5_8 ? Ar.Read<ushort>() : (ushort) 1,   // 5.8 adds the count
+                }, false);
 
             if (Ar.Game is GAME_Aion2) _ = Ar.ReadArray(() => new FMaterialNumericParameterInfo(Ar)); // additional parameters
             UniformPreshaders = Ar.ReadArray(Ar.ReadMaterialUniformPreshaderHeader);
@@ -854,11 +859,11 @@ public struct FMaterialCacheTagStack
     public FGuid TagGuid;
 }
 
-[StructLayout(LayoutKind.Sequential, Size = 4)]
 public struct FMaterialUniformParameterEvaluation
 {
     public ushort ParameterIndex;
-    public ushort BufferOffset;
+    public ushort BufferOffset;     // in floats
+    public ushort ComponentCount;
 }
 
 public class FHashedMaterialParameterInfo
