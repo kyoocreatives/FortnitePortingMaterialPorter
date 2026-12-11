@@ -91,6 +91,9 @@ def _heard(line, state):
         write(line, level_of(line), "blender")
     if state == "end":
         LOG["importing"] = False
+    from ...material_porter import stepped
+    if stepped.busy():      # Blender redraws between its steps; a forced redraw here re-ran every add-on's handlers
+        return
     if (LOG["importing"] or state) and threading.current_thread() is threading.main_thread():
         redraw_now()        # a bpy.ops call off the main thread crashed Blender mid-import
 
