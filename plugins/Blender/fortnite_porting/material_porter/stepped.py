@@ -12,10 +12,12 @@ import bpy
 
 from ..logger import Log
 
-TICK = 0.2              # seconds of import per timer tick; then Blender redraws (a map's view costs a redraw each)
+TICK = 0.2              # seconds of import per timer tick at least; then Blender redraws (a map's view costs a redraw each)
+WORK_PER_GAP = 3.0      # and at least this many times the last gap between ticks: Blender's cycle between them (redraw,
+TICK_MAX = 3.0          # depsgraph, add-on handlers) grows with the scene, 0.7 s at 9500 actors, 300 ticks of it on a map
 KEEP_ALIVE = 1.0        # seconds between Windows message peeks inside a long step
 
-_job = {"steps": None, "cancel": False, "text": "", "shading": [], "t": 0.0}
+_job = {"steps": None, "cancel": False, "text": "", "shading": [], "t": 0.0, "last_end": None}
 
 
 def busy():
@@ -84,7 +86,7 @@ def start(steps):
     """Runs steps (a generator) on timer ticks. False when they can't run that way (headless)."""
     if bpy.app.background or busy() or not bpy.context.window_manager.windows:
         return False
-    _job.update(steps=steps, cancel=False, text="", shading=_solid_views(), t=time.perf_counter())
+    _job.update(steps=steps, cancel=False, text="", shading=_solid_views(), t=time.perf_counter(), last_end=None)
     win = bpy.context.window_manager.windows[0]
     try:
         with bpy.context.temp_override(window=win, screen=win.screen):
@@ -99,7 +101,9 @@ def _tick():
     steps = _job["steps"]
     if steps is None:
         return None
-    end = time.perf_counter() + TICK
+    now = time.perf_counter()
+    gap = now - _job["last_end"] if _job["last_end"] is not None else 0.0
+    end = now + min(TICK_MAX, max(TICK, WORK_PER_GAP * gap))
     try:
         while time.perf_counter() < end:
             next(steps)
@@ -111,6 +115,7 @@ def _tick():
         traceback.print_exc()
         _finish(e)
         return None
+    _job["last_end"] = time.perf_counter()
     return 0.0
 
 
