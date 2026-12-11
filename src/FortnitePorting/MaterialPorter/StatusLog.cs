@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -50,8 +52,22 @@ public partial class StatusLog : ObservableObject, ILogEventSink
             _entries.Enqueue(entry);
             while (_entries.Count > MaxEntries) _entries.Dequeue();
         }
-        if (Dispatcher.UIThread.CheckAccess()) Show(entry);
-        else Dispatcher.UIThread.Post(() => Show(entry));
+        _toShow.Enqueue(entry);
+        if (Dispatcher.UIThread.CheckAccess()) ShowWaiting();
+        else if (Interlocked.Exchange(ref _showPosted, 1) == 0) Dispatcher.UIThread.Post(ShowWaiting);
+    }
+
+    // Lines from other threads shown in one UI job: a map's actors log thousands of missing imports in a few seconds,
+    // one job each kept the UI thread busy for seconds
+    readonly ConcurrentQueue<Entry> _toShow = new();
+    int _showPosted;
+
+    void ShowWaiting()
+    {
+        Volatile.Write(ref _showPosted, 0);
+        var waiting = new List<Entry>();
+        while (_toShow.TryDequeue(out var entry)) waiting.Add(entry);
+        foreach (var entry in waiting.TakeLast(MaxLines)) Show(entry);
     }
 
     /// <summary>The newest sequence number and the lines after <paramref name="since"/>, oldest first.</summary>
