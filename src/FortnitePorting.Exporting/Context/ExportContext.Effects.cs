@@ -220,7 +220,7 @@ public partial class ExportContext
     {
         foreach (var effect in ItemEffects.Find(weaponDefinition))
         {
-            if (EffectsOnly is not null && !EffectsOnly.Contains(effect.Path) && !EffectsOnly.Contains(effect.Label)) continue;
+            if (effect.Cascade || EffectsOnly is not null && !EffectsOnly.Contains(effect.Path) && !EffectsOnly.Contains(effect.Label)) continue;
             try
             {
                 OwnEffect(mesh, effect.System, effect.Role, effect.Socket, effect.Place);

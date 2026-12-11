@@ -604,7 +604,8 @@ public partial class MaterialPorterService
         {
             // an item's effects as its page lists them (path=<item definition>)
             var item = await Game.Provider.LoadPackageObjectAsync(query["path"] ?? throw new ArgumentException("path missing"));
-            return JToken.FromObject(ItemEffects.Find(item).Select(f => new { f.Label, f.Role, f.Path, f.Socket, f.Thrown, place = f.Place?.Translation.ToString() }));
+            await CueIndex.Ready();
+            return JToken.FromObject(ItemEffects.Find(item).Select(f => new { f.Label, f.Role, f.Path, f.Socket, f.Thrown, f.Cascade, f.Trigger }));
         }
         if (route == "fork-weapon-mods")
         {
@@ -920,6 +921,7 @@ public partial class MaterialPorterService
             // FP's export of one asset (type=Car|Outfit|...; picks for a car, face=Mouth:12,Eyes:2 for a LEGO figure)
             // as the plugin receives it.
             var type = Enum.Parse<EExportType>(query["type"] ?? "Car");
+            if (query["effects"] == "1") await CueIndex.Ready();     // an item's cue effects
             if (type == EExportType.TimeOfDay && !Fork.TimeOfDayExport)
                 throw new InvalidOperationException("Time of Day export isn't in this build");
             // listed=1: the asset as its tab lists it (an effect found by file name is listed unread)
