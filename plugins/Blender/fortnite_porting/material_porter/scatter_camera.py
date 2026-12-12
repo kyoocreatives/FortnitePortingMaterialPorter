@@ -16,7 +16,8 @@ STEP_MIN = 0.25         # metres
 MIN_INTERVAL = 0.2      # s between two re-culls while the camera keeps moving
 RENDER = "FP Render Follow"
 
-_state = {"step": None, "last": 0.0, "timer": False, "camera": None, "ids": {}, "render": False}
+_state = {"step": None, "last": 0.0, "timer": False, "camera": None, "ids": {}, "render": False, "pending": set(),
+          "had_camera": None}
 
 
 def _ids(group):
@@ -87,6 +88,8 @@ def refresh(scene=None):
     """Every object's layers (attach), after a load or a camera change."""
     _state["ids"].clear()
     _state["step"] = None
+    scene = scene or bpy.context.scene
+    _state["had_camera"] = scene is not None and scene.camera is not None
     for obj in bpy.data.objects:
         if obj.type == 'MESH' and obj.modifiers:
             attach(obj, scene)
@@ -125,38 +128,48 @@ def _snap(scene, depsgraph=None):
     _state["last"] = time.perf_counter()
 
 
-def follow(scene, depsgraph=None):
-    """Move the proxy to the camera once it went a step away, at most every MIN_INTERVAL s (a timer catches up)."""
-    if _state["render"]:
-        return
-    step = _step()
-    ob = proxy(create=False)
-    if step is None or ob is None:
-        return
-    cam = scene.camera
-    if cam is None:
-        refresh(scene)
-        return
+def _due(scene, depsgraph=None):
+    """Whether the proxy should move: another camera, or this one a step away."""
+    ob, cam = proxy(create=False), scene.camera
+    if ob is None or cam is None or _step() is None:
+        return False
     if cam.name != _state["camera"]:
-        _state["camera"] = cam.name
-        _snap(scene, depsgraph)
+        return True
+    return (ob.location - _where(scene, depsgraph)).length >= _step()
+
+
+def _camera_switched(scene):
+    """The scene's camera removed, or one set (again): the layers let go of the proxy, or take it."""
+    return _state["had_camera"] is not None and (scene.camera is not None) != _state["had_camera"]
+
+
+def follow(scene, depsgraph=None):
+    """The proxy to the camera once it went a step away, at most every MIN_INTERVAL s. Always from a timer: an ID
+    changed inside a depsgraph handler re-evaluates its users without reporting them as updated (the bridge never
+    saw the re-culled instances)."""
+    if _state["render"] or not (_state["pending"] or _camera_switched(scene) or _due(scene, depsgraph)):
         return
-    at = _where(scene, depsgraph)
-    if (ob.location - at).length < step:
-        return
-    wait = MIN_INTERVAL - (time.perf_counter() - _state["last"])
-    if wait <= 0:
-        _snap(scene, depsgraph)
-    elif not _state["timer"]:
+    if not _state["timer"]:
         _state["timer"] = True
+        wait = max(0.0, MIN_INTERVAL - (time.perf_counter() - _state["last"]))
         bpy.app.timers.register(_catch_up, first_interval=wait)
 
 
 def _catch_up():
     _state["timer"] = False
     scene = bpy.context.scene
-    if scene is not None:
-        follow(scene)
+    if scene is None or _state["render"]:
+        return None
+    pending, _state["pending"] = _state["pending"], set()
+    for name in pending:
+        obj = bpy.data.objects.get(name)
+        if obj is not None:
+            attach(obj, scene)
+    if _camera_switched(scene):
+        refresh(scene)
+    if _due(scene):
+        _state["camera"] = scene.camera.name
+        _snap(scene)
     return None
 
 
@@ -178,8 +191,8 @@ def _on_depsgraph(scene, depsgraph):
     if not moved_proxy:      # a layer's Camera Cull switched in the modifier panel
         for obj in touched:
             if any(True for _ in _scatter_mods(obj)):
-                attach(obj, scene)
-    if ob is not None:
+                _state["pending"].add(obj.name)
+    if ob is not None or _state["pending"] or _camera_switched(scene):
         follow(scene, depsgraph)
 
 
@@ -214,7 +227,7 @@ def _on_render_done(scene, _=None):
 @bpy.app.handlers.persistent
 def _on_load(_=None):
     """A file's layers built by an older group (Active Camera) move to the current one, then read the proxy."""
-    _state.update(step=None, camera=None, render=False, last=0.0)
+    _state.update(step=None, camera=None, render=False, last=0.0, pending=set())
     if any(g.get(scatter.VERSION_KEY) not in (None, scatter.VERSION) for g in bpy.data.node_groups
            if g.library is None and g.name.startswith(scatter.GROUP)):
         scatter.group()
@@ -232,7 +245,8 @@ def _after_load():
     scene = bpy.context.scene
     if scene is not None:
         _state["camera"] = None
-        follow(scene, bpy.context.evaluated_depsgraph_get())
+        bpy.context.evaluated_depsgraph_get()
+        _catch_up()
     return None
 
 
