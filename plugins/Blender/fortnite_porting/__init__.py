@@ -87,6 +87,7 @@ def register():
     terrain_provider.register()
     from .material_porter import stepped     # MP: maps import across timer ticks
     stepped.register()     # MP
+    from .material_porter import scatter_camera; scatter_camera.register()     # MP: scatter cull without the active camera
 
 
 def unregister():
@@ -94,6 +95,7 @@ def unregister():
     terrain_provider.unregister()
     from .material_porter import stepped     # MP
     stepped.unregister()     # MP
+    from .material_porter import scatter_camera; scatter_camera.unregister()     # MP
     server.shutdown()
 
     bpy.app.handlers.load_post.remove(scene_load_handler)

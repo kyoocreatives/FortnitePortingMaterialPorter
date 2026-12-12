@@ -23,7 +23,7 @@ import numpy as np
 from . import grass_maps, ground, landscape_layers, scatter_biomes, weightmaps
 
 GROUP = "FP Scatter"
-VERSION = 6
+VERSION = 7
 VERSION_KEY = "mp_scatter_version"
 KEY = "mp_scatter"
 MASK = "mp_scatter_"            # + id: the layer's paint mask (float, point domain)
@@ -95,6 +95,8 @@ INPUTS = (
     ("Camera Cull", 'NodeSocketBool', False, None, None, "No instances beyond Cull End from the active camera"),
     ("Cull Start", 'NodeSocketFloat', 100.0, 0.0, None, "Metres: where mp_fade starts (UE's StartCullDistance)"),
     ("Cull End", 'NodeSocketFloat', 100.0, 0.0, None, "Metres: the cut (UE's EndCullDistance)"),
+    ("Cull Camera", 'NodeSocketObject', None, None, None, "Set by the plugin (scatter_camera): where Camera Cull "
+     "measures from, an empty following the scene camera; empty when Camera Cull is off"),
     ("Tag", 'NodeSocketString', "", None, None, ""),
 )
 
@@ -284,13 +286,13 @@ def _set_menu_defaults(tree):
 
 
 def _world(b, I):
-    """The mesh in world space, the object's matrix, the active camera's location and whether there is one."""
+    """The mesh in world space, the object's matrix, the cull camera's location and whether there is one (input Cull
+    Camera, not the Active Camera node: that tied every layer to the camera, re-evaluated at each of its moves)."""
     me = b.new("GeometryNodeSelfObject", -12, 4)
     info = b.node("GeometryNodeObjectInfo", -11, 4, (me.outputs[0],), transform_space='ORIGINAL')
     mesh = b.node("GeometryNodeSeparateComponents", -11, 0, (I["Geometry"],)).outputs["Mesh"]
     world = b.node("GeometryNodeTransform", -10, 0, (mesh, ("Mode", 'Matrix'), ("Transform", info.outputs["Transform"])))
-    cam = b.new("GeometryNodeInputActiveCamera", -12, 7)
-    where = b.node("GeometryNodeObjectInfo", -11, 7, (cam.outputs[0],), transform_space='ORIGINAL')
+    where = b.node("GeometryNodeObjectInfo", -11, 7, (I["Cull Camera"],), transform_space='ORIGINAL')
     # no camera: a zero matrix
     has = b.node("FunctionNodeInvertMatrix", -10, 7, (where.outputs["Transform"],)).outputs["Invertible"]
     return world.outputs[0], info.outputs["Transform"], where.outputs["Location"], has
@@ -685,6 +687,8 @@ def _current(obj, layer):
 def _apply(obj, mod, values):
     for name, value in values.items():
         _set(mod, name, value)
+    from . import scatter_camera
+    scatter_camera.attach(obj)
     obj.update_tag()
 
 
