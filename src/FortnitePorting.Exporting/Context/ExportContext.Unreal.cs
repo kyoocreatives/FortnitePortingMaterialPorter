@@ -299,6 +299,7 @@ public partial class ExportContext
     public List<ExportObject> ConstructionScript(UObject blueprint)
     {
         if (!blueprint.TryGetValue(out UObject constructionScript, "SimpleConstructionScript")) return [];
+        if (SkeletalConstructionScript(constructionScript) is { } placed) return placed;     // MP
         
         var objects = new List<ExportObject>();
         
