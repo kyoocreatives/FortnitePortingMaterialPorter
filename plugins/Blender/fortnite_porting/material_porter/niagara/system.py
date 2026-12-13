@@ -619,6 +619,12 @@ class System:
             e.fill()
         if self.previous is None:
             self.previous = (bytes(self.globals), bytes(self.block), bytes(self.owner))
+        # the system scripts read the parameter collections too (a rain falls only at night: TimeOfDay_0-1)
+        for script in (self.spawn, self.update):
+            for name, (offset, _) in script.store.offsets.items():
+                if name in self.shared.offsets:
+                    raw = self.shared.raw(name)
+                    script.store.data[offset:offset + len(raw)] = raw
         if self.ticks == 0:
             binding = vm.Binding(target=self.data)
             self.spawn.run(1, [self.globals, bytes(self.spawn.store.data)], [binding, vm.Binding(self._inputs(self.spawn_inputs, "SpawnInstance"))], self.rng)

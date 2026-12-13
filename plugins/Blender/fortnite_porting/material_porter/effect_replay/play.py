@@ -119,6 +119,17 @@ def _enabled(system, emitter, renderer):
 FRONT_END = {"user.bisfrontend", "user.bisfrontendpreview"}
 
 
+# the game's time of day manager sets it (0 and 1 midnight); a rain falls only at night
+TIME_OF_DAY = "npc.fortnitenpc.timeofday_0-1"
+
+
+def day_fraction():
+    """The scene's hour over 24 with an imported day, else midnight (the scripts' cooked value)."""
+    if bpy.data.texts.get("MP Time of Day") is None:
+        return 0.0
+    return float(bpy.context.scene.get("mp_tod_hour", 12.0)) % 24.0 / 24.0
+
+
 def _user(root, system):
     """Put the system's user parameters and the parameter collection values it reads (the time of day)
     on the effect's empty as properties (first made from the asset's own values), and tell the
@@ -129,6 +140,8 @@ def _user(root, system):
             # play only there (Eternal Wanderer's hair globs)
             if name.lower() in FRONT_END:
                 value = True
+            elif name.lower() == TIME_OF_DAY:
+                value = day_fraction()
             root[name] = value
     # UE's names are case-insensitive (a glider's bisFullyDeployed is the bIsFullyDeployed the game sets)
     spelled = {n.lower(): n for n in list(system.user.offsets) + list(system.shared.offsets) + list(getattr(system, "user_values", {}))}
