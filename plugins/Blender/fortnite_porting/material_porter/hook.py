@@ -449,6 +449,10 @@ def build_exact(context, material_data, texture_data=None, override_parameters=N
     if rebased := material_data.get("MPRebase"):
         from . import rebase
         rebase.onto(entry, job["app"].get("material", rebased))
+    # game-driven parameters kept as controls (elimination.py: NewDissolveGradient)
+    if live := material_data.get("MPLive"):
+        entry["live"] = sorted(live)
+        entry["variant"] = _digest("%s live %s" % (entry.get("variant", ""), " ".join(entry["live"])))
     # textures capped smaller (Max / Map Texture Size): a material of its own, never shared with full-size ones
     if cap := texture_cap(context):
         entry["variant"] = _digest("%s cap%d" % (entry.get("variant", ""), cap))

@@ -564,18 +564,22 @@ class MaterialEnv:
 
     # Parameters the game drives while playing (hit flash, elimination dissolve) that nothing in Blender plays:
     # built in at the instance's value, so what they would switch on folds away (merge_duplicates: product with 0, mix at 0)
+    # An import can ask for some of them as controls (entry "live": the elimination effect drives NewDissolveGradient)
     GAME_DRIVEN = {"HitGlow", "HitGlowOuter", "NewDissolveGradient"}
+
+    def _folded(self, name):
+        return name in self.GAME_DRIVEN and name not in (self.entry.get("live") or ())
 
     def function_key(self):
         """What a function's group is built per, beyond its static switches: the parameters the import fixes
-        (folded into every function that reads them)."""
-        return tuple(sorted((self.entry.get("fixed") or {}).items()))
+        (folded into every function that reads them), and the game-driven ones it keeps live."""
+        return tuple(sorted((self.entry.get("fixed") or {}).items())) + tuple(("live", n) for n in sorted(self.entry.get("live") or ()))
 
     def scalar(self, name, default):
         if not name:
             # an unnamed parameter ("None" in UE): nothing can set it, so its default stands
             return self.tr.const(float(default or 0.0))
-        if name in self.GAME_DRIVEN:
+        if self._folded(name):
             return self.tr.const(float(self.entry.get("scalars", {}).get(name, default or 0.0)))
         fixed = self.entry.get("fixed") or {}
         if name in fixed:
@@ -609,9 +613,9 @@ class MaterialEnv:
         if name in self.RUNTIME_VECTORS and name not in self.entry.get("vectors", {}):
             self.note("%s is set by the game at run time: the armature's head stands in" % name)
             return self.tr.head_socket(), self.tr.const(1.0)
-        if name in self.GAME_DRIVEN:
+        if self._folded(name):
             rgba = tuple(self.entry.get("vectors", {}).get(name, rgba))
-        if not name or name in self.GAME_DRIVEN:
+        if not name or self._folded(name):
             rgba = tuple(rgba) + (1.0,) * (4 - len(rgba))
             return self.tr.const(tuple(float(x) for x in rgba[:3]), 3), self.tr.const(float(rgba[3]))
         if self.probe is not None:

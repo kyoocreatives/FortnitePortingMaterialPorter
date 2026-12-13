@@ -29,6 +29,7 @@ class FPMP_MT_Object(bpy.types.Menu):
         layout.operator("fpmp.convert_exact").scope = 'SELECTED'
         layout.operator("fpmp.remove_wrap")
         layout.operator("fpmp.replay_effect")
+        layout.operator("fpmp.add_elimination")
         layout.separator()
         layout.operator("fpmp.road_from_curve")
         layout.operator("fpmp.restore_landscape")

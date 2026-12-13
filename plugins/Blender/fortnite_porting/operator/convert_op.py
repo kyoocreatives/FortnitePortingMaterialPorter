@@ -578,6 +578,8 @@ def register():
         name="Animated Materials", description=FPMP_OT_MaterialAnimation.bl_description,
         get=_get_animated, set=_set_animated, options=set())
     menus.register()
+    from . import elim_op
+    elim_op.register()              # the elimination effect on a character
     landscape_paint.register()
     rig_ui.register()
     vehicle_rig.register()          # registers the armature's fpmp_ground property
@@ -601,6 +603,8 @@ def unregister():
     from . import landscape_paint
     landscape_paint.unregister()
     menus.unregister()
+    from . import elim_op
+    elim_op.unregister()
     del bpy.types.Scene.fpmp_animated_materials
     for c in reversed(classes):
         bpy.utils.unregister_class(c)
