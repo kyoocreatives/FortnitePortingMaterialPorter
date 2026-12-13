@@ -295,6 +295,8 @@ class Machine:
             regs = self.x[o.index[0]][row]
         else:
             raise Unsupported("destination type %d" % t)
+        # a source read from the destination register is a view of it: copy it before any component is written
+        values = [np.array(v) if o.mask[c] and np.may_share_memory(v, regs) else v for c, v in enumerate(values)]
         for c in range(4):
             if not o.mask[c]:
                 continue
@@ -442,20 +444,19 @@ class Machine:
     def op_sincos(self, ins, m, full):
         s, c = ins.operands[0], ins.operands[1]
         mask = s.mask if s.type != NULL else c.mask
-        x = self.read(ins.operands[2], mask)
-        if s.type != NULL:
-            self.write(s, [np.sin(np.asarray(v).view(F)).astype(F).view(U) for v in x], m, full, ins.saturate)
-        if c.type != NULL:
-            self.write(c, [np.cos(np.asarray(v).view(F)).astype(F).view(U) for v in x], m, full, ins.saturate)
+        x = [np.asarray(v).view(F) for v in self.read(ins.operands[2], mask)]
+        sin, cos = [np.sin(v).astype(F).view(U) for v in x], [np.cos(v).astype(F).view(U) for v in x]     # both before either is written
+        self.write(s, sin, m, full, ins.saturate)
+        self.write(c, cos, m, full, ins.saturate)
 
     def op_udiv(self, ins, m, full):
         q, r = ins.operands[0], ins.operands[1]
         mask = q.mask if q.type != NULL else r.mask
         a, b = self.read(ins.operands[2], mask, "u"), self.read(ins.operands[3], mask, "u")
-        if q.type != NULL:
-            self.write(q, [np.where(y == 0, U(0xFFFFFFFF), x // np.maximum(y, 1)).astype(U) for x, y in zip(a, b)], m, full)
-        if r.type != NULL:
-            self.write(r, [np.where(y == 0, U(0xFFFFFFFF), x % np.maximum(y, 1)).astype(U) for x, y in zip(a, b)], m, full)
+        quotient = [np.where(y == 0, U(0xFFFFFFFF), x // np.maximum(y, 1)).astype(U) for x, y in zip(a, b)]
+        remainder = [np.where(y == 0, U(0xFFFFFFFF), x % np.maximum(y, 1)).astype(U) for x, y in zip(a, b)]
+        self.write(q, quotient, m, full)
+        self.write(r, remainder, m, full)
 
     def op_imul(self, ins, m, full):
         self._mul(ins, m, full, True)
@@ -479,8 +480,10 @@ class Machine:
     def op_swapc(self, ins, m, full):
         d0, d1, c, a, b = ins.operands
         cond, x, y = self.read(c, d0.mask, "u"), self.read(a, d0.mask, "u"), self.read(b, d0.mask, "u")
-        self.write(d0, [np.where(k != 0, yy, xx) for k, xx, yy in zip(cond, x, y)], m, full)
-        self.write(d1, [np.where(k != 0, xx, yy) for k, xx, yy in zip(cond, x, y)], m, full)
+        first = [np.where(k != 0, yy, xx) for k, xx, yy in zip(cond, x, y)]
+        second = [np.where(k != 0, xx, yy) for k, xx, yy in zip(cond, x, y)]
+        self.write(d0, first, m, full)
+        self.write(d1, second, m, full)
 
     def _buffer(self, o):
         if o.type == RESOURCE:

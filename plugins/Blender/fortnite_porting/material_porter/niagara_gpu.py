@@ -188,7 +188,8 @@ class _Texture3D:
     def sample(self, uvw, level, sampler):
         p = np.stack([np.nan_to_num(np.asarray(uvw[k], F)) for k in range(3)], axis=1) * self.dims.astype(F) - F(0.5)
         first = np.floor(p)
-        t = (p - first).astype(F)
+        # hardware filtering weighs texels in 8-bit fixed point (D3D's subtexel precision)
+        t = (np.floor((p - first) * 256) / 256).astype(F)
         corners = []
         for index in (first.astype(np.int64), first.astype(np.int64) + 1):
             index = np.where(self.tiles, index % self.dims, index)
@@ -328,14 +329,15 @@ class Emitter:
             if count > 0:
                 found.append((count, float(system.data.floats[f0, 0]), float(system.data.floats[f0 + 1, 0]), int(system.data.ints[i0 + 1, 0])))
         if self.most > 0:
-            left, capped = self.most, []
-            for c, start, interval, group in found:
-                take = min(c, left)
-                if take > 0:
-                    capped.append((take, start, interval, group))
-                left -= take
-            found = capped
-        return found[:SPAWN_INFOS - 1]
+            # the engine drops the info that would go past the per-frame limit, and every one after it
+            total, kept = 0, []
+            for info in found:
+                total += info[0]
+                if total > self.most:
+                    break
+                kept.append(info)
+            found = kept
+        return found[:SPAWN_INFOS]
 
     def _image(self, spawns, existing, read_stride, write_stride, dt):
         """The shader's parameter struct, as bytes."""
@@ -344,6 +346,9 @@ class Emitter:
         spawned = sum(s[0] for s in spawns)
         struct.pack_into("<III", image, 0, read_stride, write_stride, 1 if self.ticks == 0 else 0)
         struct.pack_into("<II", image, ENGINE["ReadInstanceCountOffset"], 0, 1)
+        # particle stage: count from the instance counts (INDEX_NONE), one iteration of one loop; no iteration state
+        struct.pack_into("<4I", image, ENGINE["SimulationStageIterationInfo"], 0xFFFFFFFF, 0, 1 << 16, 1 << 16)
+        struct.pack_into("<3I", image, ENGINE["ParticleIterationStateInfo"], 0xFFFFFFFF, 0, 0)
         struct.pack_into("<I", image, ENGINE["EmitterTickCounter"], (system.ticks * 7919 + self.index) & 0xFFFFFFFF)
         offsets, params, total = [], [], 0
         for count, start, interval, group in spawns:
