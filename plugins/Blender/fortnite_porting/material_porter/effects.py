@@ -504,7 +504,9 @@ def finish(context, mesh, root):
         root[effect_replay.KEY_REPEATS] = [int(x) for x in fx["Repeats"]]
         root[effect_replay.KEY_LENGTHS] = [int(x) for x in fx.get("Lengths") or []]
     from .bridge_import import on as bridge
-    if bridge(context):
+    # UE turns GPU emitters off (no shader source): a system with one replays here, from the game's shaders
+    gpu = fx.get("Exports") and any(node.get(KEY) == "Emitter (GPU)" for node in root.children)
+    if bridge(context) and not gpu:
         # UE plays it (Bridge import): placed, its still pieces out of sight; a character's still settles on its bone
         root["mp_level_system"] = str(fx.get("System") or "")
         root[effect_replay.KEY_SCALE] = float(context.scale)     # UE sizes the effect by it
