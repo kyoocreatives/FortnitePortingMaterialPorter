@@ -321,7 +321,8 @@ class System:
                 h["Id"] = h["ID"]
         self.emitters, self.skipped = [], []        # skipped: (emitter name, why)
         self.approximate = []                       # stateless emitters: played from their settings, apart from the engine's random draws
-        self.gpu = []                               # GPU emitters among them: their motion is a stand-in (niagara_gpu)
+        self.gpu = []                               # GPU emitters among them: their motion is a stand-in (niagara_gpu_standin)
+        self.shaderless = []                        # (GPU emitter, why its shader can't run here)
         for index, handle in enumerate(self.handles):
             if not handle.get("bIsEnabled", True):
                 continue
@@ -346,10 +347,18 @@ class System:
             wanted = handle["VersionedInstance"].get("Version")
             version = next((v for v in versions if (v.get("Version") or {}).get("VersionGuid") == wanted), versions[0])
             if "GPU" in str(version.get("SimTarget")):
-                # no script to run (a compiled shader): use what the asset keeps; the motion is a stand-in (niagara_gpu)
+                # its compute shader, run here (niagara_gpu); one that reads what the replay can't give (the scene,
+                # the view) is approximated from what the asset keeps (niagara_gpu_standin)
+                from .. import niagara_gpu, niagara_gpu_standin
                 try:
-                    from .. import niagara_gpu
                     self.emitters.append(niagara_gpu.Emitter(self, index, handle, export, version))
+                    continue
+                except Exception as e:
+                    if strict and not isinstance(e, Unsupported):
+                        raise
+                    self.shaderless.append((handle["Name"], str(e)))
+                try:
+                    self.emitters.append(niagara_gpu_standin.Emitter(self, index, handle, export, version))
                     self.approximate.append(handle["Name"])
                     self.gpu.append(handle["Name"])
                 except Exception as e:
@@ -377,7 +386,7 @@ class System:
         self.previous, self.unanswered, self.meshless = None, set(), False
         self.spawn = self.update = None
         self.handles = self.props.get("EmitterHandles") or []
-        self.emitters, self.skipped, self.approximate, self.gpu = [], [], [], []
+        self.emitters, self.skipped, self.approximate, self.gpu, self.shaderless = [], [], [], [], []
         self.partial = []       # "<emitter>: <modules>" not played (custom ones, ones not known here)
         self.user_values = niagara_graph.values(self.props.get("ExposedParameters") or {})     # User.* as the asset sets them
         graph = niagara_graph.Graph(self.exports)

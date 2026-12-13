@@ -11,8 +11,8 @@ their curves from data interfaces.
 The asset comes as the app exports it: the package's exports, each {name, type, outer, props}, in
 package order (a reference's ObjectPath ends in the export's index).
 
-GPU emitters keep no script to run (only a compiled shader), so niagara_gpu stands in for them
-from what the asset keeps (spawn counts, curves, renderers). Stateless emitters have only
+GPU emitters keep a compiled compute shader instead of a script: niagara_gpu runs it (niagara_dxbc);
+one that reads the scene or view is approximated from what the asset keeps (niagara_gpu_standin). Stateless emitters have only
 settings, and niagara_stateless works their particles out."""
 from .datasets import (  # noqa: F401
     ACTIVE,

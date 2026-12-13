@@ -419,8 +419,10 @@ def play(root):
     gpu = [name for name in played if name in system.gpu]
     if gpu:
         guessed = [e.name for e in system.emitters if e.name in gpu and getattr(e, "guessed", False)]
-        yield "%s: %s: GPU emitters, approximated (their counts, curves and materials the asset's; their particles held still around them, as where they go isn't kept%s)" % (
-            root.name, ", ".join(gpu), "; %s spawned at a stand-in rate: what makes the game spawn it isn't in the replay" % ", ".join(guessed) if guessed else "")
+        why = sorted({reason for name, reason in getattr(system, "shaderless", []) if name in gpu})
+        yield "%s: %s: GPU emitters, approximated (their shader %s; their counts, curves and materials the asset's, their particles held still around them%s)" % (
+            root.name, ", ".join(gpu), "; ".join(why) or "isn't with the export",
+            "; %s spawned at a stand-in rate: what makes the game spawn it isn't in the replay" % ", ".join(guessed) if guessed else "")
     if staged:
         yield "%s: a reactive effect (the game raises its FX Stage over a match): played at stage %d, where all of it shows. "               "For an earlier stage set User.FX Stage on the effect's empty, then Replay Effect" % (root.name, staged)
     untagged = [name for name in _hidden(system, tracks, exports) if name not in played]
