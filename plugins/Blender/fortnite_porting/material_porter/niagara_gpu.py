@@ -16,6 +16,8 @@ import struct
 import numpy as np
 
 from . import niagara_dxbc as dx
+from . import niagara_bones
+from . import niagara_view
 from .niagara_vm import F, I, Unsupported
 
 U = np.uint32
@@ -44,6 +46,7 @@ class _Interface:
     (by offset in its struct)."""
 
     size = 0
+    cpu_side = True         # built on the CPU replay's interface of the same name
 
     def __init__(self, emitter, kind, cpu):
         self.emitter, self.kind, self.cpu = emitter, kind, cpu
@@ -91,6 +94,8 @@ class _VectorField(_Interface):
 
 class _ActorComponent(_Interface):
     """Valid, Matrix, Rotation, Scale, Velocity: the component the effect is on (the owner)."""
+
+    cpu_side = False
 
     def fill(self, image, at):
         owner = self.emitter.system.owner
@@ -147,6 +152,87 @@ class _MeshInfo(_Interface):
         return super().resource(offset)
 
 
+class _CollisionQuery(_Interface):
+    """The global distance field (its parameter struct) of the stand-in scene: the ground plane (niagara_view)."""
+
+    def fill(self, image, at):
+        niagara_view.gdf_fill(image, at, self.emitter.view)
+
+    def resource(self, offset):
+        if offset == 0:
+            return niagara_view.GDFAtlas(self.emitter.view)
+        if offset == 16:
+            return niagara_view.GDFPageTable()
+        return super().resource(offset)
+
+
+class _Landscape(_Interface):
+    """A flat landscape at the stand-in scene's ground (niagara_view)."""
+
+    cpu_side = False
+
+    def fill(self, image, at):
+        niagara_view.landscape_fill(image, at, self.emitter.view)
+
+    def resource(self, offset):
+        if offset == 552:
+            return niagara_view.Flat(self.emitter.view.ground)
+        if offset in (192, 376, 384, 752):     # samplers
+            return None
+        return niagara_view.Flat(0.0)          # virtual textures (off)
+
+
+class _SkeletalMesh(_Interface):
+    """Bones and sockets from the replay's poses (niagara_bones)."""
+
+    def fill(self, image, at):
+        niagara_bones.fill(image, at, self.cpu)
+
+    def resource(self, offset):
+        found = niagara_bones.resource(self.cpu, offset)
+        return found if found is not None else super().resource(offset)
+
+
+class _ParticleRead(_Interface):
+    """Another GPU emitter's particles: its count (an extra slot of this dispatch's instance counts), its float and
+    int buffers and strides, then each function's attribute start in its layout (AttributeIndices, int4s from 80).
+    A source that isn't a GPU emitter reads as nothing, as in the engine."""
+
+    INTS = ("Get Int", "Get Bool", "Get ID")
+
+    def _source(self):
+        name = self.cpu.source if self.cpu.source and str(self.cpu.source) != "None" else self.emitter.name
+        found = next((e for e in self.emitter.system.emitters if e.name == name), None)
+        return found if isinstance(found, Emitter) else None
+
+    def fill(self, image, at):
+        source = self._source()
+        functions = self.info.get("GeneratedFunctions") or []
+        indices = [-1] * (max(1, (len(functions) + 3) // 4) * 4)
+        if source is None:
+            struct.pack_into("<IiiIIIIi", image, at, 0, 0, 0, 0xFFFFFFFF, 0, 0, 0, -1)
+        else:
+            self.emitter.extra_counts.append(source.data.count)
+            offset = 1 + len(self.emitter.extra_counts)
+            struct.pack_into("<IiiIIIIi", image, at, 1 if source.local else 0, 0, 0, offset,
+                             source.data.floats.shape[1], source.data.ints.shape[1], 0, -1)
+            for k, fn in enumerate(functions):
+                name = next((str(sp.get("Item2")) for sp in fn.get("Specifiers") or [] if sp.get("Item1") == "Attribute"), None)
+                found = source.layout.vars.get(name) if name else None
+                if found:
+                    ints = str(fn.get("DefinitionName", "")).startswith(self.INTS)
+                    indices[k] = found[2] if ints else found[1]
+        struct.pack_into("<%di" % len(indices), image, at + 80, *indices)
+
+    def resource(self, offset):
+        source = self._source()
+        if offset == 48 and source is not None and source.data.floats.size:
+            return source.data.floats.view(U).ravel()
+        if offset == 56 and source is not None and source.data.ints.size:
+            return source.data.ints.view(U).ravel()
+        return np.zeros(1, U)
+
+
 class _PlatformSet(_Interface):
     def fill(self, image, at):
         struct.pack_into("<i", image, at, 1 if self.cpu.active else 0)
@@ -160,6 +246,10 @@ GPU_INTERFACES.update({
     "NiagaraDataInterfaceSpriteRendererInfo": _SpriteInfo,
     "NiagaraDataInterfaceMeshRendererInfo": _MeshInfo,
     "NiagaraDataInterfacePlatformSet": _PlatformSet,
+    "NiagaraDataInterfaceCollisionQuery": _CollisionQuery,
+    "NiagaraDataInterfaceLandscape": _Landscape,
+    "NiagaraDataInterfaceSkeletalMesh": _SkeletalMesh,
+    "NiagaraDataInterfaceParticleRead": _ParticleRead,
 })
 for _kind in ("Float", "Float2", "Float3", "Float4", "Color", "Quat", "Int32", "Bool", "UInt8", "Position"):
     GPU_INTERFACES["NiagaraDataInterfaceArray" + _kind] = _Array
@@ -255,8 +345,15 @@ class Emitter:
         program = gpu["shaders"][0]
         self.shader = dx.Shader(__import__("base64").b64decode(program["dxbc"]))
         self.bindings = program.get("parameters") or {}
-        if self.bindings.get("ParameterReferences") or self.bindings.get("GraphUniformBuffers"):
-            raise Unsupported("reads the view or the scene, not run here")
+        # uniform buffers: the view's is stood in for (niagara_view), any other stops the emitter
+        refs = self.bindings.get("ParameterReferences") or []
+        if self.bindings.get("GraphUniformBuffers") or any(r.get("ByteOffset") != niagara_view.VIEW_OFFSET for r in refs):
+            raise Unsupported("reads the scene's buffers, not run here")
+        self.view_slot = refs[0]["BufferIndex"] if refs else None
+        base = 1 if self.view_slot is None else self.view_slot + 1
+        self.externals = [base, base + 1]       # the external store's halves (this tick, last tick) follow the view
+        bound = {r["BaseIndex"] for r in self.bindings.get("ResourceParameters") or [] if "SAMPLER" not in str(r.get("BaseType")) and "UAV" not in str(r.get("BaseType"))}
+        self.scene = niagara_view.roles(self.shader, self.view_slot, bound) if refs else {}
         self.stages = len(gpu["shaders"])
         # its parameters from outside (user parameters, the emitter's spawn rate...): this tick's, then last tick's
         from . import niagara
@@ -292,11 +389,12 @@ class Emitter:
             interface = None
             if handler is not None:
                 try:
-                    cpu = self.system.interface(ref) if handler is not _ActorComponent else True
+                    cpu = self.system.interface(ref) if handler.cpu_side else True
                 except Unsupported:
                     cpu = None
                 if cpu is not None:
                     interface = handler(self, kind, cpu)
+                    interface.info = info
                     if isinstance(interface, _Curve):
                         interface.offset = sum(len(s) for s in static)
                         static.append(np.ascontiguousarray(cpu.lut, F).ravel())
@@ -342,7 +440,10 @@ class Emitter:
     def _image(self, spawns, existing, read_stride, write_stride, dt):
         """The shader's parameter struct, as bytes."""
         system = self.system
-        image = bytearray(max([p["ByteOffset"] + p["ByteSize"] for p in self.bindings.get("Parameters") or []] + [2048]))
+        ends = [p["ByteOffset"] + p["ByteSize"] for p in self.bindings.get("Parameters") or []]
+        ends += [r["ByteOffset"] + 8 for r in self.bindings.get("ResourceParameters") or []]
+        ends += [at + 512 for at, _, _, _ in self.interfaces]      # an interface fills its whole struct
+        image = bytearray(max(ends + [2048]))
         spawned = sum(s[0] for s in spawns)
         struct.pack_into("<III", image, 0, read_stride, write_stride, 1 if self.ticks == 0 else 0)
         struct.pack_into("<II", image, ENGINE["ReadInstanceCountOffset"], 0, 1)
@@ -422,6 +523,7 @@ class Emitter:
         if self.state in (niagara.INACTIVE_CLEAR, niagara.DISABLED):
             self.data.count = 0
         spawns = self._spawns()
+        self.view = niagara_view.View(system.camera, system.ground, system.age, dt)      # this tick's stand-in view and scene
         spawned = sum(s[0] for s in spawns)
         existing = self.data.count
         self.born = 0
@@ -444,11 +546,17 @@ class Emitter:
         }
         if self.ids:
             engine["FreeIDList"], engine["RWIDToIndexTable"] = self._free_ids(spawned)
+        self.extra_counts = []      # other emitters' counts the interfaces read (ParticleRead), from slot 2
         image = self._image(spawns, existing, read_stride, write_stride, dt)
+        counts = engine["RWInstanceCounts"] = np.array([existing, 0] + self.extra_counts, U)
         size = len(self.store.data) // 2
         external = lambda part: np.frombuffer(bytes(part).ljust((len(part) + 15) // 16 * 16 + 16, b"\0"), U).reshape(-1, 4)
-        cb = {0: self._constants(image), 1: external(self.store.data[:size]), 2: external(self.store.data[size:])}
+        cb = {0: self._constants(image), self.externals[0]: external(self.store.data[:size]), self.externals[1]: external(self.store.data[size:])}
         srv, uav, samplers = self._resources(engine)
+        if self.view_slot is not None:
+            cb[self.view_slot] = self.view.rows.reshape(-1, 4)
+            for slot, role in self.scene.items():
+                srv[slot] = niagara_view.SceneTexture(self.view, role)
         groups = (existing + spawned + self.shader.group[0] - 1) // self.shader.group[0]
         dx.Machine(self.shader, groups, cb, srv, uav, samplers).run()
         alive = int(min(counts[1], write_stride))

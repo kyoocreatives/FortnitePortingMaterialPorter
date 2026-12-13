@@ -85,6 +85,7 @@ class Shader:
             raise Unsupported("no shader code (not a DXBC container)")
         t = np.frombuffer(code, U)
         self.temps, self.group, self.tgsm, self.indexable, self.icb = 0, (1, 1, 1), {}, {}, None
+        self.cbs, self.textures, self.samplers = [], {}, []      # declared: constant buffers, t# -> dimension, s#
         self.code = []
         at, end = 2, min(int(t[1]), len(t))
         while at < end:
@@ -118,7 +119,13 @@ class Shader:
         self._match()
 
     def _declare(self, opcode, body):
-        if opcode == 104:
+        if opcode == 89:
+            self.cbs.append(self._operand(body, 1)[0].index[0])
+        elif opcode == 88:
+            self.textures[self._operand(body, 1)[0].index[0]] = (int(body[0]) >> 11) & 0x1F
+        elif opcode == 90:
+            self.samplers.append(self._operand(body, 1)[0].index[0])
+        elif opcode == 104:
             self.temps = int(body[1])
         elif opcode == 155:
             self.group = (int(body[1]), int(body[2]), int(body[3]))
@@ -504,9 +511,11 @@ class Machine:
         buffer = self._buffer(resource)
         if not isinstance(buffer, np.ndarray):
             return self._texel(ins, m, full, buffer)
-        v = self._load(buffer, self.read(address, kind="u")[0])
-        one = getattr(buffer, "one", U(0x3F800000))
-        comps = [v, U(0), U(0), one]
+        at = self.read(address, kind="u")[0]
+        if buffer.ndim == 2:        # a four-component buffer (Buffer<float4>)
+            comps = [self._load(np.ascontiguousarray(buffer[:, c]), at) for c in range(4)]
+        else:
+            comps = [self._load(buffer, at), U(0), U(0), getattr(buffer, "one", U(0x3F800000))]
         self.write(d, [comps[resource.swizzle[c]] for c in range(4)], m, full)
 
     op_ld_uav_typed = op_ld
@@ -681,6 +690,16 @@ class Machine:
         uvw = [np.broadcast_to(np.asarray(v).view(F), (self.n,)) for v in self.read(coords)]
         lod = np.asarray(self.read(level)[0]).view(F)
         v = texture.sample(uvw, lod, self.samplers.get(sampler.index[0]))
+        out = [np.asarray(c, F).view(U) for c in v]
+        self.write(d, [out[resource.swizzle[c]] for c in range(4)], m, full, ins.saturate)
+
+    def op_gather4(self, ins, m, full):
+        """The 2x2 texels bilinear filtering would blend, one channel (the sampler's swizzle): (u0, v1), (u1, v1),
+        (u1, v0), (u0, v0)."""
+        d, coords, resource, sampler = ins.operands
+        texture = self._buffer(resource)
+        uv = [np.broadcast_to(np.asarray(v).view(F), (self.n,)) for v in self.read(coords)][:2]
+        v = texture.gather(uv, sampler.swizzle[0])
         out = [np.asarray(c, F).view(U) for c in v]
         self.write(d, [out[resource.swizzle[c]] for c in range(4)], m, full, ins.saturate)
 
