@@ -72,6 +72,7 @@ public partial class MaterialPorterService : IService
         // cars: registry decals and wheel sets, read once in the background
         _carSkins = _carWheels = null;
         Cars.Items = CarItemsAsync;
+        Exporting.MaterialPorter.Effects.GpuShader = NiagaraGpu.Program;
         _ = Task.Run(CarItemsAsync);
         _bridge?.Dispose();
         try

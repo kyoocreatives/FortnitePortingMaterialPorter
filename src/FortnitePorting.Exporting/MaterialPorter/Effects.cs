@@ -423,7 +423,10 @@ public static class Effects
                 .Select(l => new JObject { ["node"] = names[l!.PinId].Node, ["pin"] = names[l.PinId].Pin })),
         }));
 
-    // compiled data only the engine's own VM and the editor read
+    /// <summary>A GPU script's compiled compute shader and bindings (the app's NiagaraGpu.Program), set at start.</summary>
+    public static Func<UObject, JObject?>? GpuShader;
+
+    // compiled data only the engine's own VM and the editor read (a GPU script keeps it: its shader's data interfaces and stages)
     private static readonly HashSet<string> Unread =
         ["ExperimentalContextData", "StatScopes", "CompileTags", "ShaderScriptParametersMetadata", "SimulationStageMetaData"];
 
@@ -442,7 +445,14 @@ public static class Effects
             foreach (var p in export.Properties)
                 if (p.Tag?.GenericValue is { } value && !props.ContainsKey(p.Name.Text))
                     props[p.Name.Text] = JToken.FromObject(value, serializer);
-            Prune(props);
+            var gpu = export.ExportType == "NiagaraScript" && props["Usage"]?.ToString().Contains("GPUComputeScript") == true;
+            if (!gpu) Prune(props);
+            else if (GpuShader?.Invoke(export) is { } shader) props["MPGpu"] = shader;
+            // a GPU emitter's particle layout (the CPU replay reads its scripts' own): the system's per-emitter compiled data sets
+            if (export is global::CUE4Parse.UE4.Objects.Niagara.UNiagaraSystem { NiagaraEmitterCompiledDataStructs: { Count: > 0 } compiled }
+                && Emitters(export).Any(e => e.Sim == "GPU"))
+                props["MPEmitterDataSets"] = new JArray(compiled.Select(c => c.TryGetValue(out FStructFallback data, "DataSetCompiledData")
+                    ? JToken.FromObject(data, serializer) : JValue.CreateNull()));
             if (export.ExportType == "NiagaraMeshRendererProperties" && MeshBounds(export) is { } bounds) props["MPBounds"] = bounds;
             var entry = new JObject { ["name"] = export.Name, ["type"] = export.ExportType, ["outer"] = export.Outer?.Name.Text, ["props"] = props };
             if (export is UEdGraphNode node)

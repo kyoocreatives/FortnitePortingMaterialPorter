@@ -20,6 +20,8 @@ public static class ShaderCode
     static readonly object LibLock = new();
     static IFileProvider libProvider;
     static List<(Lib Lib, string File)> libs;
+    static Dictionary<string, (Lib Lib, int Index)> byHash;
+    static int libSources;
 
     public static string Name(FHashedName n) => HashedNamesProvider.TryGetEntry(n.Hash, out var s) ? s : n.Hash.ToString("X16");
 
@@ -43,7 +45,7 @@ public static class ShaderCode
     }
 
     /// <summary>A map's shader code by resource index: inline, or from the shader library its resource hash names.</summary>
-    public static Func<int, byte[]> CodeOf(IFileProvider provider, FMaterialShaderMap map)
+    public static Func<int, byte[]> CodeOf(IFileProvider provider, FShaderMapBase map)
     {
         if (map.Code is { } inline)
         {
@@ -56,8 +58,8 @@ public static class ShaderCode
             };
         }
         var hash = map.ResourceHash?.ToString();
-        var hit = Libraries(provider).Select(l => (l.Lib, Index: Array.IndexOf(l.Lib.ShaderMapHashes, hash?[..16]))).FirstOrDefault(x => x.Index >= 0);
-        if (hit.Lib == null) return _ => null;
+        Libraries(provider);
+        if (hash == null || !byHash.TryGetValue(hash[..16], out var hit)) return _ => null;
         var entry = hit.Lib.ShaderMapEntries[hit.Index];
         var groups = new Dictionary<uint, byte[]>();
         return i =>
@@ -88,30 +90,44 @@ public static class ShaderCode
         return size > 0 && at + size <= code.Length ? code[at..(at + size)] : null;
     }
 
-    /// <summary>Every mounted shader library, parsed once per provider (an island mounts its own).</summary>
+    /// <summary>
+    /// Every mounted shader library, parsed once per provider (an island mounts its own): the named .ushaderbytecode files
+    /// (Global, Chunk0, UEFN, islands) and the unnamed ShaderCodeLibrary chunks every game container carries (pakchunk20...).
+    /// </summary>
     public static List<(Lib Lib, string File)> Libraries(IFileProvider provider, Action<string, Lib, Exception> each = null)
     {
         lock (LibLock)
         {
             var files = provider.Files.Where(f => f.Key.EndsWith(".ushaderbytecode", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (libProvider == provider && libs != null && libs.Count == files.Count && each == null) return libs;
+            var readers = ((global::CUE4Parse.FileProvider.Vfs.AbstractVfsFileProvider) provider).MountedVfs.OfType<IoStoreReader>().ToList();
+            if (libProvider == provider && libs != null && libSources == files.Count + readers.Count && each == null) return libs;
             var parsed = new List<(Lib, string)>();
-            foreach (var f in files)
+            void Add(string name, Func<byte[]> read)
             {
                 try
                 {
-                    var data = f.Value.Read();
-                    var lib = new Lib(new FByteArchive(f.Key, data, provider.Versions) { Position = 4 }, BitConverter.ToUInt32(data, 0));
-                    parsed.Add((lib, f.Key));
-                    each?.Invoke(f.Key, lib, null);
+                    var data = read();
+                    var lib = new Lib(new FByteArchive(name, data, provider.Versions) { Position = 4 }, BitConverter.ToUInt32(data, 0));
+                    parsed.Add((lib, name));
+                    each?.Invoke(name, lib, null);
                 }
-                catch (Exception e) { each?.Invoke(f.Key, null, e); }
+                catch (Exception e) { each?.Invoke(name, null, e); }
             }
-            (libProvider, libs) = (provider, parsed);
+            foreach (var f in files) Add(f.Key, () => f.Value.Read());
+            foreach (var reader in readers)
+                foreach (var id in reader.TocResource.ChunkIds)
+                    if (id.ChunkType == (byte) EIoChunkType5.ShaderCodeLibrary)
+                        Add($"{reader.Name}#{id.ChunkId:X16}", () => reader.Read(id));
+            var index = new Dictionary<string, (Lib, int)>();
+            foreach (var (lib, _) in parsed)
+                for (var i = 0; i < lib.ShaderMapHashes.Length; i++)
+                    index.TryAdd(lib.ShaderMapHashes[i], (lib, i));
+            (libProvider, libs, byHash, libSources) = (provider, parsed, index, files.Count + readers.Count);
             return parsed;
         }
     }
 
+    // a group's chunk can be listed by more than one container (an on-demand copy without its data): the first that reads wins
     static byte[] ReadGroup(IFileProvider provider, Lib lib, uint groupIndex)
     {
         var id = lib.ShaderGroupIoHashes[groupIndex];
@@ -119,9 +135,16 @@ public static class ShaderCode
         foreach (var reader in ((global::CUE4Parse.FileProvider.Vfs.AbstractVfsFileProvider) provider).MountedVfs.OfType<IoStoreReader>())
         {
             if (!reader.DoesChunkExist(id)) continue;
-            var raw = reader.Read(id);
-            if (g.CompressedSize == g.UncompressedSize) return raw;
-            return Compression.Decompress(raw, 0, (int) g.CompressedSize, (int) g.UncompressedSize, CompressionMethod.Oodle);
+            try
+            {
+                var raw = reader.Read(id);
+                if (g.CompressedSize == g.UncompressedSize) return raw;
+                return Compression.Decompress(raw, 0, (int) g.CompressedSize, (int) g.UncompressedSize, CompressionMethod.Oodle);
+            }
+            catch (Exception)
+            {
+                // SM6 groups of game containers use another compression (header 0C 06): not read yet
+            }
         }
         return null;
     }
