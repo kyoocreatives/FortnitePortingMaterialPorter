@@ -15,7 +15,7 @@ class SoundImportContext:
     def import_sound(self, path: str, time):
         path = path[1:] if path.startswith("/") else path
         file_path, name = path.split(".")
-        if existing := bpy.data.sounds.get(name):
+        if (existing := bpy.data.sounds.get(name)) and existing.users:     # MP: one whose strip the last import removed gets a strip again
             return existing
 
         ext = ESoundFormat(self.options.get("SoundFormat")).name.lower()

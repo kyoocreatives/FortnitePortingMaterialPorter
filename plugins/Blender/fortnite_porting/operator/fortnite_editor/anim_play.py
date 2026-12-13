@@ -32,9 +32,13 @@ def body_label(key):
 def gender():
     if STATE["body"] == SELECTED:
         target = selected_character()
-        name = target.name.lower() if target else ""
-        return "Female" if "female" in name or name.startswith("f_") else "Male"
+        return target_gender(target) if target else "Male"
     return next((g for k, _l, _p, g in BODIES if k == STATE["body"]), "Male")
+
+
+def target_gender(arm):
+    from ...material_porter.anim_keep import body_gender
+    return body_gender(arm)
 
 
 def selected_character():
@@ -433,33 +437,88 @@ def apply(context):
         return "Nothing plays"
     loop, speed = preview.PLAY["loop"], preview.PLAY["speed"]
     layer = context.view_layer
-    active, picked = layer.objects.active, [o for o in layer.objects if o.select_get()]
+    active, picked = (layer.objects.active.name if layer.objects.active else None), {o.name for o in layer.objects if o.select_get()}
     if kind_item[0] is None:
         action = bpy.data.actions.get(kind_item[1]["action"])
         if action is None:
             return "%s is gone" % kind_item[1]["action"]
-        ad = target.animation_data or target.animation_data_create()
-        ad.action = None
-        track = ad.nla_tracks.new()
+        from ...material_porter import anim_hooks, anim_keep
+        keep = anim_keep.start(target)
+        anim_keep.settle(target, keep)      # the user's action and tracks muted, not deleted
+        track = target.animation_data.nla_tracks.new(prev=None)
         track.name = "Sections"
         strip = track.strips.new(action.name, int(action.frame_range[0]), action)
         strip.repeat = 999.0 if loop else 1.0
+        anim_hooks.end(target)      # its dynamic bones follow it
+        anim_keep.report(target, keep)
     elif STATE["payload"] is None:
         return "Still exporting"
+    elif kind_item[0] == "Emote" and STATE["style"] and not STATE["style"].startswith(target_gender(target) + " "):
+        return _export_for(target, kind_item, context)      # the preview body's montage is the other body type's
     else:
         import_payload(STATE["payload"], target, None,
                        {"ImportSounds": True, "LoopAnimation": loop, "UpdateTimelineLength": True})
-    if STATE["mirror"]:
+    _finish_apply(target, kind_item, loop, speed, active, picked, context.view_layer)
+    return None
+
+
+def _export_for(target, kind_item, context):
+    """The emote exported again with the target's body type montage, then applied (the preview keeps its own)."""
+    kind, item = kind_item
+    wanted = target_gender(target)
+    loop, speed = preview.PLAY["loop"], preview.PLAY["speed"]
+    layer = context.view_layer
+    active, picked = (layer.objects.active.name if layer.objects.active else None), {o.name for o in layer.objects if o.select_get()}
+    name = target.name
+    STATE["busy"] = "Exporting %s for %s (%s)" % (item.get("name", ""), name, wanted)
+    preview.redraw()
+
+    def exported(result):
+        STATE["busy"] = None
+        arm = bpy.data.objects.get(name)
+        if isinstance(result, Exception) or not result.get("Exports") or arm is None:
+            STATE["error"] = "Apply of %s failed: %s" % (item.get("name"), result if isinstance(result, Exception)
+                                                        else "nothing exported" if arm else "%s is gone" % name)
+            preview.redraw()
+            return
+        import_payload(result, arm, None, {"ImportSounds": True, "LoopAnimation": loop, "UpdateTimelineLength": True})
+        _finish_apply(arm, kind_item, loop, speed, active, picked, bpy.context.view_layer, mirror=False)
+        if STATE["mirror"]:
+            STATE["error"] = "Applied unmirrored: the mirror is baked on the preview body, a %s one" % ("Female" if wanted == "Male" else "Male")
+        preview.redraw()
+
+    def styles(found):
+        channel = next((c for c in found if c["channel"] == "Animation Type"), None) if not isinstance(found, Exception) else None
+        names = [o["name"] for o in channel["options"]] if channel else []
+        style = next((n for n in names if n.startswith(wanted + " ")), None)
+        query = {"type": kind, "path": item["path"], "settings": PREVIEW_SETTINGS}
+        if style:
+            query["styles"] = "Animation Type:%s" % style
+        client().request("browse-export", exported, timeout=600, **query)
+
+    client().request("browse-styles", styles, timeout=600, type=kind, path=item["path"])
+    return None
+
+
+def _finish_apply(target, kind_item, loop, speed, active, picked, layer, mirror=True):
+    mirrored = mirror and STATE["mirror"]
+    if mirrored:
         _apply_mirror(target, loop)
     from . import anim_hand
     anim_hand.apply(target)
     if abs(speed - 1.0) > 1e-3:
         _retime(target, speed)
+    if mirrored or abs(speed - 1.0) > 1e-3:
+        from ...material_porter import anim_hooks
+        anim_hooks.end(target)      # the dynamic bones re-baked on what now plays
     for o in layer.objects:     # the import leaves its props active and selected: the user's pick back
-        o.select_set(o in picked)
-    layer.objects.active = active
-    bpy.ops.ed.undo_push(message="Apply %s" % kind_item[1]["name"])
-    return None
+        o.select_set(o.name in picked)
+    if active is not None and active in layer.objects:
+        layer.objects.active = layer.objects[active]
+    try:
+        bpy.ops.ed.undo_push(message="Apply %s" % kind_item[1]["name"])
+    except RuntimeError:
+        pass        # (from a timer, with no window context)
 
 
 def _apply_mirror(target, loop):
@@ -480,7 +539,7 @@ def _apply_mirror(target, loop):
         if preview_scene.TAG in action:
             del action[preview_scene.TAG]       # the user's now: not removed with the preview
         dad = dst.animation_data or dst.animation_data_create()
-        for track in list(dad.nla_tracks):
+        for track in [t for t in dad.nla_tracks if t.name in ("Sections", "Dynamics")]:     # the import's own; kept tracks stay
             dad.nla_tracks.remove(track)
         dad.action = None
         for pb in dst.pose.bones:

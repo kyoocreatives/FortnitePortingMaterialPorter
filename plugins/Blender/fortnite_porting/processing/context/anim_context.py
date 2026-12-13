@@ -21,6 +21,7 @@ class AnimImportContext:
         if target_skeleton is None:
             Server.instance.send_message("An armature must be selected to import an animation onto. Please select an armature and try again.")
             return
+        from ...material_porter import anim_keep; mp_keep = anim_keep.start(target_skeleton)     # MP: what the import changes, kept or told
 
         if target_skeleton.data.get("is_tasty"):
             target_skeleton["use_pole_targets"] = False
@@ -34,24 +35,12 @@ class AnimImportContext:
             
 
         # clear old data
-        if anim_data := target_skeleton.animation_data:
-           anim_data.action = None
-           
-           for track in anim_data.nla_tracks:
-               anim_data.nla_tracks.remove(track)
-        else:
-            target_skeleton.animation_data_create()
+        anim_keep.settle(target_skeleton, mp_keep)     # MP: the last emote's tracks go; the user's action and tracks are muted, not deleted
 
         active_mesh = get_armature_mesh(target_skeleton)
         if active_mesh is not None and active_mesh.data.shape_keys is not None:
             active_mesh.data.shape_keys.name = "Pose Asset Controls"
-            
-            if shape_key_anim_data := active_mesh.data.shape_keys.animation_data:
-                shape_key_anim_data.action = None
-                for track in shape_key_anim_data.nla_tracks:
-                    shape_key_anim_data.nla_tracks.remove(track)
-            else:
-                active_mesh.data.shape_keys.animation_data_create()
+            anim_keep.settle(active_mesh.data.shape_keys, mp_keep)     # MP: as the armature's
             
 
         if sequence_editor := get_sequence_editor(self.version_profile):
@@ -102,7 +91,7 @@ class AnimImportContext:
                     face_sections.append({"name": section_name, "dto": anim_data, "frame": strip.frame_start, "repeat": loop_count,
                                           "range": tuple(action.frame_range), "modes": section.get("MPCurveModes")})
 
-                if len(anim_data.curves) > 0 and active_mesh.data.shape_keys is not None and is_main_skeleton:
+                if len(anim_data.curves) > 0 and active_mesh is not None and active_mesh.data.shape_keys is not None and is_main_skeleton:     # MP: no mesh: no face
                     key_blocks = active_mesh.data.shape_keys.key_blocks
                     for key_block in key_blocks:
                         key_block.value = 0
@@ -243,7 +232,7 @@ class AnimImportContext:
                     is_anim_legacy = any(anim_data.curves, lambda curve: curve.name in legacy_curve_names)
                     is_anim_metahuman = any(anim_data.curves, lambda curve: curve.name.lower() == "is_3l")
                     
-                    if (is_skeleton_legacy and is_anim_legacy) or (is_anim_metahuman and is_anim_metahuman):
+                    if (is_skeleton_legacy and is_anim_legacy) or (is_skeleton_metahuman and is_anim_metahuman):     # MP: the skeleton's, as the legacy test
                         for curve in anim_data.curves:
                             if target_block := best(key_blocks, lambda block: block.name.lower(), curve.name.lower()):
                                 for key in curve.keys:
@@ -269,6 +258,7 @@ class AnimImportContext:
             return total_frames
 
         total_frames = import_sections(data.get("Sections"), target_skeleton, target_track, True)
+        anim_keep.face_to_all(target_skeleton, active_mesh, mp_keep)     # MP: every face mesh, not the first only
 
         # MP: a LEGO figure's face moves with the emote (its curves on the face material)
         if self.type == EExportType.LEGO_EMOTE:
@@ -280,8 +270,7 @@ class AnimImportContext:
                 Log.error("[Material Porter] the emote's face animation failed: %s: %s" % (type(e).__name__, e))
         if self.type == EExportType.EMOTE:     # MP: a flipbook face plays the emote's face curves
             from ...material_porter import flipbook_face; flipbook_face.import_emote(self, target_skeleton, face_sections, data.get("MPFaceIdle"), data.get("MetahumanToLegacyMappings"))
-        if self.options.get("UpdateTimelineLength"):
-            bpy.context.scene.frame_end = total_frames
+        anim_keep.timeline(self.options, target_skeleton, total_frames, mp_keep)     # MP: the range (and fps) fit the clip
 
         props = data.get("Props")
         if len(props) > 0:
@@ -341,11 +330,12 @@ class AnimImportContext:
         if data.get("MPTrails") or data.get("MPHits"):
             mp_effects.swing(data.get("MPTrails") or [], target_skeleton, data.get("MPHits") or [])
         from ...material_porter.anim_hooks import end; end(target_skeleton)     # MP: dynamic bones follow the animation
+        anim_keep.report(target_skeleton, mp_keep)     # MP: what changed, in the log
 
     def import_anim(self, path: str, override_skeleton=None) -> tuple[bpy.types.Action, AnimDto]:
         path = path[1:] if path.startswith("/") else path
         file_path, name = path.split(".")
-        if (existing := bpy.data.actions.get(name)) and existing["Skeleton"] == override_skeleton.name and not existing["HasCurves"]:
+        if (existing := bpy.data.actions.get(name)) and existing.get("Skeleton") == override_skeleton.name and not existing.get("HasCurves", True):     # MP: a user's action of that name has no tags
             return existing, AnimDto()
 
         anim_path = os.path.join(self.assets_root, file_path + ".ueanim")
