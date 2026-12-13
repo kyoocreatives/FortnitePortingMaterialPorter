@@ -21,8 +21,8 @@ namespace FortnitePorting.Exporting.Context;
 /// <summary>
 /// Niagara systems as nodes: each enabled emitter becomes an empty holding what its renderers draw
 /// (meshes with materials; sprite/ribbon materials on a plane the plugin makes). Renderer material
-/// parameters ride on the material (MPValues). CPU emitters keep their compiled scripts for the
-/// plugin to run (Effects.Program); GPU emitters only keep the pieces they draw.
+/// parameters ride on the material (MPValues). Emitters keep their compiled scripts (CPU) or shaders
+/// (GPU) for the plugin to run (Effects.Program).
 /// </summary>
 public partial class ExportContext
 {
@@ -325,7 +325,7 @@ public partial class ExportContext
     {
         var emitters = Effects.Emitters(system);
         var root = new MaterialPorterMesh { Name = system.Name, IsEmpty = true };
-        if (emitters.Any(e => e.Sim != "GPU"))
+        if (emitters.Count > 0)
         {
             try
             {

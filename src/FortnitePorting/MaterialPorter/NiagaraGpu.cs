@@ -45,6 +45,9 @@ public static class NiagaraGpu
                         ["permutation"] = shaders.Count,
                         ["dxbc"] = Convert.ToBase64String(dxbc),
                         ["bindings"] = Bindings(shader.ParameterMapInfo),
+                        // each parameter's offset in the engine's C++ struct (named after it, UE's FNiagaraShader::FParameters) and in cb0
+                        ["parameters"] = shader.Bindings == null ? null : JObject.FromObject(shader.Bindings),
+                        ["interfaces"] = shader.NiagaraDataInterfaceOffsets == null ? null : new JArray(shader.NiagaraDataInterfaceOffsets),
                     });
                 }
                 if (shaders is not { Count: > 0 }) continue;

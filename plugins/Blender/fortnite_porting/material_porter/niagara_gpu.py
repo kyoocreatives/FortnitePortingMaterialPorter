@@ -1,170 +1,478 @@
-"""A Niagara system's GPU emitters, approximated.
+"""A Niagara system's GPU emitters, run from their compiled compute shaders.
 
-A GPU emitter's particles are simulated by a compute shader that the cook keeps only compiled, so
-there is no script to run and no module settings. What the asset does keep is used: how many
-particles it spawns (the spawn info, which the system's scripts work out on the CPU), its renderers
-and materials, and the curves its modules sample (by name: sprite scale, float curves feeding the
-dynamic material parameter, colour). Where the particles go is not kept, so they don't move: a still
-crowd around the emitter, as many as would be alive at once, each at its own point of its life (the
-curve values there). That gives the effect's look without invented motion.
+The app exports each GPU script's shader (MPGpu: the SM5 bytecode the game ships, with where each of
+its parameters goes) and the emitter's particle layout (the system's MPEmitterDataSets). Each tick
+does what the engine's GPU dispatch does: lay out the shader's parameter struct (the engine's
+FNiagaraShader::FParameters, then each data interface's own parameters at the offset the shader map
+gives), copy what the shader reads into its constant buffer, bind the particle buffers, and run it
+over the particles alive plus the ones spawned (niagara_dxbc). The shader writes the survivors,
+packed, and their count.
 
-An emitter made here looks like a scripted one to what plays it (niagara.Emitter's name, layout,
-data and tick), as niagara_stateless's do.
+A shader that reads what the replay has no stand-in for (the scene's depth or distance fields, the
+view, grids, another emitter's particles) can't run: niagara_gpu_standin approximates its emitter.
 """
+import struct
+
 import numpy as np
 
-from .niagara_vm import F
-from .niagara_stateless import ATTRIBUTES
+from . import niagara_dxbc as dx
+from .niagara_vm import F, I, Unsupported
 
-RANDOMS = 16
-LIFETIME = 1.25             # s: particle life, a stand-in (number alive at once = spawned per second x this)
-SIZE = (4.0, 9.0)           # cm: sprite width (length along its velocity is half again)
-SPREAD = (0.1, 0.22)        # fraction of the fixed bounds' reach: how far from the emitter particles stand
-AGES = (0.2, 0.8)           # points of their lives the particles stand at (not newborn, not fading)
-RATE = 12.0                 # /s: spawn rate when the system's scripts never ask it to (its trigger is
-                            # something the replay doesn't feed, e.g. Eternal Wanderer's hair globs)
+U = np.uint32
+
+# FNiagaraShader::FParameters (UE 5.8, as Fortnite 44.00 lays it out): where each engine field is
+ENGINE = {
+    "ComponentBufferSizeRead": 0, "ComponentBufferSizeWrite": 4, "SimStart": 8,
+    "ReadInstanceCountOffset": 80, "WriteInstanceCountOffset": 84,
+    "SimulationStageIterationInfo": 112, "ParticleIterationStateInfo": 128, "EmitterTickCounter": 140,
+    "EmitterSpawnInfoOffsets": 144, "EmitterSpawnInfoParams": 176, "NumSpawnedInstances": 304,
+    "DispatchThreadIdBounds": 320, "DispatchThreadIdToLinear": 336,
+    "Global": 384, "System": 448, "Owner": 576, "Emitter": 1600,
+}
+RESOURCES = {16: "InputFloat", 24: "InputHalf", 32: "InputInt", 40: "StaticInputFloat", 48: "RWOutputFloat",
+             56: "RWOutputHalf", 64: "RWOutputInt", 72: "RWInstanceCounts", 88: "FreeIDList", 96: "RWIDToIndexTable"}
+SPAWN_INFOS = 8
+MAX_INT = 0x7FFFFFFF
 
 
-def _sample(curve, x):
-    """A curve data interface (niagara.Curve) at x, per channel."""
-    lut, last = curve.lut, float(curve.last)
-    at = np.clip((np.asarray(x, np.float64) - float(curve.start)) * float(curve.scale) * last, 0.0, last)
-    lo = np.floor(at).astype(int)
-    hi = np.minimum(lo + 1, int(last))
-    f = (at - lo)[:, None]
-    return lut[lo] * (1 - f) + lut[hi] * f
+def _bits(value):
+    return struct.unpack("<I", struct.pack("<f", value))[0]
+
+
+class _Interface:
+    """A data interface as a GPU script sees it: its parameters (written into the struct at `at`) and resources
+    (by offset in its struct)."""
+
+    size = 0
+
+    def __init__(self, emitter, kind, cpu):
+        self.emitter, self.kind, self.cpu = emitter, kind, cpu
+
+    def fill(self, image, at):
+        pass
+
+    def resource(self, offset):
+        raise Unsupported("%s resource at %d" % (self.kind.replace("NiagaraDataInterface", ""), offset))
+
+
+class _Curve(_Interface):
+    """MinTime, MaxTime, InvTimeRange, CurveLUTNumMinusOne, LUTOffset, then the table (the shader reads it from the
+    emitter's static buffer at LUTOffset)."""
+
+    def fill(self, image, at):
+        c = self.cpu
+        last = float(c.last)
+        scale = float(c.scale)
+        span = 1.0 / scale if scale else 0.0
+        struct.pack_into("<fffII", image, at, float(c.start), float(c.start) + span, scale, int(last), self.offset)
+
+    def resource(self, offset):
+        if offset == 24:
+            return self.emitter.static
+        return super().resource(offset)
+
+
+class _VectorField(_Interface):
+    """TilingAxes, Dimensions, MinBounds, MaxBounds (float3s, 16 bytes apart), the texture and its sampler."""
+
+    def fill(self, image, at):
+        c = self.cpu
+        size = c.size.astype(F)
+        for k, v in enumerate((c.tiles.astype(F), size, c.low, c.low + c.span)):
+            struct.pack_into("<3f", image, at + 16 * k, *[float(x) for x in v])
+
+    def resource(self, offset):
+        if offset == 64:
+            return _Texture3D(self.cpu.cells, self.cpu.tiles)
+        if offset == 72:
+            return None
+        return super().resource(offset)
+
+
+class _ActorComponent(_Interface):
+    """Valid, Matrix, Rotation, Scale, Velocity: the component the effect is on (the owner)."""
+
+    def fill(self, image, at):
+        owner = self.emitter.system.owner
+        struct.pack_into("<I", image, at, 1)
+        image[at + 16:at + 80] = owner[0:64]          # local to world
+        image[at + 80:at + 96] = owner[384:400]       # rotation
+        image[at + 96:at + 108] = owner[480:492]      # scale
+        image[at + 112:at + 124] = owner[416:428]     # velocity
+
+
+class _Array(_Interface):
+    """ArrayBufferParams (length, length - 1), then the values to read and a copy to write."""
+
+    def __init__(self, emitter, kind, cpu):
+        super().__init__(emitter, kind, cpu)
+        rows = np.ascontiguousarray(cpu.rows)
+        self.values = rows.astype(I if cpu.ints else F).view(U).ravel().copy() if rows.size else np.zeros(1, U)
+        self.length = len(rows)
+
+    def fill(self, image, at):
+        struct.pack_into("<ii", image, at, self.length, max(self.length - 1, 0))
+
+    def resource(self, offset):
+        if offset in (8, 16):
+            return self.values
+        return super().resource(offset)
+
+
+class _SpriteInfo(_Interface):
+    """bIsValid, SourceMode, Alignment, FacingMode, bSubImageBlend, SubImageSize."""
+
+    def fill(self, image, at):
+        p = self.cpu.props
+        size = p.get("SubImageSize") or {"X": 1.0, "Y": 1.0}
+        enum = lambda name: _enum_index(p.get(name))
+        struct.pack_into("<IiiiI", image, at, 1 if p else 0, enum("SourceMode"), enum("Alignment"), enum("FacingMode"),
+                         1 if p.get("bSubImageBlend") else 0)
+        struct.pack_into("<ff", image, at + 24, float(size["X"]), float(size["Y"]))
+
+
+class _MeshInfo(_Interface):
+    """bSubImageBlend, SubImageSize, NumMeshes, then the meshes' data (bounds)."""
+
+    def fill(self, image, at):
+        p = self.cpu.props
+        size = p.get("SubImageSize") or {"X": 1.0, "Y": 1.0}
+        struct.pack_into("<I", image, at, 1 if p.get("bSubImageBlend") else 0)
+        struct.pack_into("<ffI", image, at + 8, float(size["X"]), float(size["Y"]), len(p.get("Meshes") or []))
+
+    def resource(self, offset):
+        if offset == 24:
+            boxes = np.array(self.cpu.props.get("MPBounds") or [[0.0] * 6], F).reshape(-1, 6)
+            return boxes.view(U).ravel().copy()
+        return super().resource(offset)
+
+
+class _PlatformSet(_Interface):
+    def fill(self, image, at):
+        struct.pack_into("<i", image, at, 1 if self.cpu.active else 0)
+
+
+GPU_INTERFACES = {kind: _Curve for kind in ("NiagaraDataInterfaceCurve", "NiagaraDataInterfaceVector2DCurve", "NiagaraDataInterfaceVectorCurve",
+                                            "NiagaraDataInterfaceVector4Curve", "NiagaraDataInterfaceColorCurve")}
+GPU_INTERFACES.update({
+    "NiagaraDataInterfaceVectorField": _VectorField,
+    "NiagaraDataInterfaceActorComponent": _ActorComponent,
+    "NiagaraDataInterfaceSpriteRendererInfo": _SpriteInfo,
+    "NiagaraDataInterfaceMeshRendererInfo": _MeshInfo,
+    "NiagaraDataInterfacePlatformSet": _PlatformSet,
+})
+for _kind in ("Float", "Float2", "Float3", "Float4", "Color", "Quat", "Int32", "Bool", "UInt8", "Position"):
+    GPU_INTERFACES["NiagaraDataInterfaceArray" + _kind] = _Array
+
+
+def _enum_index(value):
+    """An enum property's value as its index where it names one (ENiagaraSpriteAlignment::Unaligned -> 0)."""
+    if isinstance(value, int):
+        return value
+    names = {"Unaligned": 0, "VelocityAligned": 1, "CustomAlignment": 2, "FaceCamera": 0, "FaceCameraPlane": 1,
+             "CustomFacingVector": 2, "FaceCameraPosition": 3, "FaceCameraDistanceBlend": 4, "Automatic": 0, "Default": 0}
+    return names.get(str(value or "").split("::")[-1], 0)
+
+
+class _Texture3D:
+    """A vector field as a 3-D texture: bilinear between the eight texels around a point (in 0-1 of the box),
+    repeating on the axes it tiles on (the engine picks a wrap or clamp sampler per axis)."""
+
+    def __init__(self, cells, tiles):
+        self.cells, self.tiles = cells, tiles
+        self.dims = np.array(cells.shape[2::-1], np.int64)     # x, y, z
+
+    def size(self):
+        return [float(v) for v in self.dims]
+
+    def sample(self, uvw, level, sampler):
+        p = np.stack([np.nan_to_num(np.asarray(uvw[k], F)) for k in range(3)], axis=1) * self.dims.astype(F) - F(0.5)
+        first = np.floor(p)
+        t = (p - first).astype(F)
+        corners = []
+        for index in (first.astype(np.int64), first.astype(np.int64) + 1):
+            index = np.where(self.tiles, index % self.dims, index)
+            corners.append(np.clip(index, 0, self.dims - 1))
+        value = np.zeros((len(p), 3), F)
+        for dz in (0, 1):
+            for dy in (0, 1):
+                for dx in (0, 1):
+                    weight = (t[:, 0] if dx else 1 - t[:, 0]) * (t[:, 1] if dy else 1 - t[:, 1]) * (t[:, 2] if dz else 1 - t[:, 2])
+                    value += self.cells[corners[dz][:, 2], corners[dy][:, 1], corners[dx][:, 0]] * weight[:, None]
+        return [value[:, 0], value[:, 1], value[:, 2], np.zeros(len(p), F)]
+
+    def load(self, coords):
+        x, y, z = [np.clip(np.asarray(coords[k]).view(I).astype(np.int64), 0, self.dims[k] - 1) for k in range(3)]
+        v = self.cells[z, y, x]
+        return [v[..., 0].astype(F).view(U), v[..., 1].astype(F).view(U), v[..., 2].astype(F).view(U), np.zeros_like(x, U)]
+
+
+class _Layout:
+    """A GPU emitter's particle layout, as the cook lays it out (DataSetCompiledData's VariableLayouts): name ->
+    (type, first float row, first int row, floats, ints); half rows follow the float rows."""
+
+    def __init__(self, compiled):
+        from . import niagara
+        base = niagara.Layout(compiled["Variables"])
+        self.floats = int(compiled.get("TotalFloatComponents") or 0)
+        self.ints = int(compiled.get("TotalInt32Components") or 0)
+        self.halves = int(compiled.get("TotalHalfComponents") or 0)
+        self.vars = {}
+        for v, at in zip(compiled["Variables"], compiled.get("VariableLayouts") or []):
+            info = at.get("LayoutInfo") or {}
+            nf, ni, nh = int(info.get("NumFloatComponents", 0)), int(info.get("NumInt32Components", 0)), int(info.get("NumHalfComponents", 0))
+            kind = (base.vars.get(v["Name"]) or (None,))[0]
+            if nh:
+                self.vars[v["Name"]] = (kind, self.floats + int(at["HalfComponentStart"]), 0, nh, 0)
+            else:
+                self.vars[v["Name"]] = (kind, int(at["FloatComponentStart"]), int(at["Int32ComponentStart"]), nf, ni)
+
+    def buffer(self, capacity=0):
+        from . import niagara_vm as vm
+        b = vm.Buffer(self.floats + self.halves, self.ints, capacity)
+        b.half_base = self.floats
+        return b
 
 
 class Emitter:
-    """A GPU emitter of a system; its particles are worked out from what the asset keeps."""
+    """A GPU emitter of a system, run from its compute shader."""
 
     def __init__(self, system, index, handle, export, version):
-        from . import niagara
         self.system, self.index, self.name, self.id = system, index, handle["Name"], handle["Id"]
         self.export, self.version = export, version
         self.local = bool(version.get("bLocalSpace", False))
-        self.layout = niagara.Layout([{"Name": n, "TypeDef": {"ClassStructOrEnum": {"ObjectName": "Class'%s'" % t}}} for n, t in ATTRIBUTES])
+        script = system.export(version.get("GPUComputeScript"))
+        gpu = (script or {}).get("props", {}).get("MPGpu")
+        if not gpu or not gpu.get("shaders"):
+            raise Unsupported("isn't with the export (an older app)")
+        sets = system.props.get("MPEmitterDataSets") or []
+        if index >= len(sets) or not sets[index]:
+            raise Unsupported("isn't with the export (an older app)")
+        self.layout = _Layout(sets[index])
+        if self.layout.halves:
+            raise Unsupported("keeps half-precision attributes, not run here")
+        program = gpu["shaders"][0]
+        self.shader = dx.Shader(__import__("base64").b64decode(program["dxbc"]))
+        self.bindings = program.get("parameters") or {}
+        if self.bindings.get("ParameterReferences") or self.bindings.get("GraphUniformBuffers"):
+            raise Unsupported("reads the view or the scene, not run here")
+        self.stages = len(gpu["shaders"])
+        # its parameters from outside (user parameters, the emitter's spawn rate...): this tick's, then last tick's
+        from . import niagara
+        cooked = system.cooked.get((self.id, "ParticleGPUComputeScript", script["props"].get("UsageId") or niagara.NO_ID)) or {}
+        self.store = niagara.Store(cooked.get("CookedExecutionParameterStore") or {}, 2)
+        self._interfaces(script, cooked, program)
         self.data = self.layout.buffer()
         self.state, self.age, self.spawned, self.born = niagara.ACTIVE, 0.0, 0, 0
+        self.seed = int(version.get("RandomSeed", 0))
+        self.instance_seed = int(system.rng.integers(0, 2 ** 31 - 1))
         self.block = bytearray(niagara.EMITTER_SIZE)
+        self.previous = None
         self.events, self.handlers = {}, []
         self.infos = [n for n, v in system.layout.vars.items() if v[0] == "NiagaraSpawnInfo" and n.startswith(self.name + ".")]
-        bounds = version.get("FixedBounds") or {}
-        lo, hi = bounds.get("Min") or {}, bounds.get("Max") or {}
-        reach = min(abs(float(lo.get(k, -100.0))) for k in "XYZ") if lo else 100.0
-        self.reach = max(min(reach, min(float(hi.get(k, 100.0)) for k in "XYZ") if hi else reach), 10.0)
-        # the curves its modules sample, keyed by what they are named after
-        self.curves = {}
-        for key, cooked in system.cooked.items():
-            if key[0] != handle["Id"]:
-                continue
-            for d in (cooked.get("CookedScriptRuntimeCompiledData") or {}).get("ResolvedDataInterfaces") or []:
-                curve = system.interface(d.get("ResolvedDataInterface"))
-                if getattr(curve, "lut", None) is not None:
-                    self.curves[str(d.get("Name", "")).split(self.name + ".", 1)[-1]] = curve
-        self.birth = np.zeros(0)
-        self.random = np.zeros((0, RANDOMS))
-        self.asked = False          # whether the system's scripts ever spawned it
-        self.guessed = False        # whether the spawn rate is the stand-in RATE
-        self.left = 0.0
+        self.most = int(version.get("MaxGPUParticlesSpawnPerFrame", 0) or 0)
+        self.ids = "ID" in self.layout.vars and any(r["ByteOffset"] == 88 for r in self.bindings.get("ResourceParameters") or [])
+        self.ticks = 0
 
-    def fill(self):
-        pass
+    def _interfaces(self, script, cooked, program):
+        """Each data interface the shader reads, at the offset its parameters start in the shader's struct."""
+        meta = ((script["props"].get("CachedScriptVM") or {}).get("ShaderScriptParametersMetadata") or {}).get("DataInterfaceParamInfo") or []
+        resolved = (cooked.get("CookedScriptRuntimeCompiledData") or {}).get("ResolvedDataInterfaces") or []
+        offsets = program.get("interfaces") or []
+        if len(offsets) != len(meta):
+            raise Unsupported("data interface offsets don't match the script's interfaces")
+        self.interfaces = []     # (start, end, interface or None)
+        ends = list(offsets[1:]) + [1 << 30]
+        static = []
+        for i, (info, at, end) in enumerate(zip(meta, offsets, ends)):
+            kind = str(info.get("DIClassName") or "")
+            ref = resolved[i].get("ResolvedDataInterface") if i < len(resolved) else None
+            handler = GPU_INTERFACES.get(kind)
+            interface = None
+            if handler is not None:
+                try:
+                    cpu = self.system.interface(ref) if handler is not _ActorComponent else True
+                except Unsupported:
+                    cpu = None
+                if cpu is not None:
+                    interface = handler(self, kind, cpu)
+                    if isinstance(interface, _Curve):
+                        interface.offset = sum(len(s) for s in static)
+                        static.append(np.ascontiguousarray(cpu.lut, F).ravel())
+            self.interfaces.append((int(at), int(end), interface, kind))
+        self.static = np.concatenate(static).view(U) if static else np.zeros(1, U)
+        # what the shader reads of each: an interface it reads that has no stand-in here stops the emitter
+        read = [p["ByteOffset"] for p in self.bindings.get("Parameters") or []] + [r["ByteOffset"] for r in self.bindings.get("ResourceParameters") or []]
+        for at, end, interface, kind in self.interfaces:
+            if interface is None and any(at <= o < end for o in read):
+                raise Unsupported("reads a %s, not run here" % kind.replace("NiagaraDataInterface", ""))
 
     @property
     def pending(self):
-        return self.system.asked == 0
+        return False
 
-    def _curve(self, name, life, width):
-        for key, curve in self.curves.items():
-            if key.startswith(name):
-                v = _sample(curve, life)
-                return v[:, :width] if v.shape[1] >= width else np.repeat(v[:, :1], width, axis=1)
-        return None
+    def fill(self):
+        from . import niagara
+        struct.pack_into("<iiffii", self.block, 0, self.data.count, self.spawned, 1.0, self.age, self.seed, self.instance_seed)
+
+    # --- a tick ----------------------------------------------------------------------------------
+    def _spawns(self):
+        """This tick's spawn infos from the system's data set: (count, interp start dt, interval dt, group)."""
+        from . import niagara
+        system, found = self.system, []
+        if self.state != niagara.ACTIVE or system.asked != niagara.ACTIVE:
+            return found
+        for name in self.infos:
+            _, f0, i0, _, _ = system.layout.vars[name]
+            count = int(system.data.ints[i0, 0])
+            if count > 0:
+                found.append((count, float(system.data.floats[f0, 0]), float(system.data.floats[f0 + 1, 0]), int(system.data.ints[i0 + 1, 0])))
+        if self.most > 0:
+            left, capped = self.most, []
+            for c, start, interval, group in found:
+                take = min(c, left)
+                if take > 0:
+                    capped.append((take, start, interval, group))
+                left -= take
+            found = capped
+        return found[:SPAWN_INFOS - 1]
+
+    def _image(self, spawns, existing, read_stride, write_stride, dt):
+        """The shader's parameter struct, as bytes."""
+        system = self.system
+        image = bytearray(max([p["ByteOffset"] + p["ByteSize"] for p in self.bindings.get("Parameters") or []] + [2048]))
+        spawned = sum(s[0] for s in spawns)
+        struct.pack_into("<III", image, 0, read_stride, write_stride, 1 if self.ticks == 0 else 0)
+        struct.pack_into("<II", image, ENGINE["ReadInstanceCountOffset"], 0, 1)
+        struct.pack_into("<I", image, ENGINE["EmitterTickCounter"], (system.ticks * 7919 + self.index) & 0xFFFFFFFF)
+        offsets, params, total = [], [], 0
+        for count, start, interval, group in spawns:
+            params.append((interval, start, group, total))
+            total += count
+            offsets.append(total)
+        while len(params) < SPAWN_INFOS:
+            params.append((0.0, 0.0, 0, total))
+            offsets.append(MAX_INT)
+        struct.pack_into("<%di" % SPAWN_INFOS, image, ENGINE["EmitterSpawnInfoOffsets"], *offsets[:SPAWN_INFOS])
+        for k, (interval, start, group, first) in enumerate(params[:SPAWN_INFOS]):
+            struct.pack_into("<ffii", image, ENGINE["EmitterSpawnInfoParams"] + 16 * k, interval, start, group, first)
+        struct.pack_into("<I", image, ENGINE["NumSpawnedInstances"], spawned)
+        threads = existing + spawned
+        struct.pack_into("<3I", image, ENGINE["DispatchThreadIdBounds"], threads, 1, 1)
+        struct.pack_into("<3I", image, ENGINE["DispatchThreadIdToLinear"], 1, threads, threads)
+        # the engine's own blocks, this tick's then last tick's (the same layouts as the CPU scripts' blocks)
+        before = system.previous or (bytes(system.globals), bytes(system.block), bytes(system.owner))
+        for at, now, prev, size in ((ENGINE["Global"], system.globals, before[0], 24),
+                                    (ENGINE["System"], system.block, before[1], 40),
+                                    (ENGINE["Owner"], system.owner, before[2], 512),
+                                    (ENGINE["Emitter"], self.block, self.previous or bytes(self.block), 24)):
+            half = {384: 32, 448: 64, 576: 512, 1600: 32}[at]
+            image[at:at + size] = bytes(now[:size]).ljust(size, b"\0")
+            image[at + half:at + half + size] = bytes(prev[:size]).ljust(size, b"\0")
+        alive = sum(e.data.count for e in system.emitters)
+        for at in (ENGINE["System"], ENGINE["System"] + 64):
+            struct.pack_into("<iifi", image, at + 40, 0, 1, 1.0, alive)
+        for at, end, interface, kind in self.interfaces:
+            if interface is not None:
+                interface.fill(image, at)
+        return image
+
+    def _constants(self, image):
+        """Constant buffer 0: each parameter the shader reads, from the struct to where the shader expects it."""
+        params = self.bindings.get("Parameters") or []
+        size = max([p["BaseIndex"] + p["ByteSize"] for p in params] + [16])
+        cb = bytearray((size + 15) // 16 * 16 + 16)
+        for p in params:
+            if p.get("BufferIndex", 0) == 0:
+                cb[p["BaseIndex"]:p["BaseIndex"] + p["ByteSize"]] = image[p["ByteOffset"]:p["ByteOffset"] + p["ByteSize"]]
+        return np.frombuffer(bytes(cb), U).reshape(-1, 4)
+
+    def _resources(self, engine):
+        """srv, uav, sampler slots for the shader, by what lives at each resource's offset in the struct."""
+        srv, uav, samplers = {}, {}, {}
+        for r in self.bindings.get("ResourceParameters") or []:
+            offset, slot, kind = r["ByteOffset"], r["BaseIndex"], str(r.get("BaseType"))
+            if offset in RESOURCES:
+                value = engine.get(RESOURCES[offset])
+                if value is None:
+                    raise Unsupported("engine resource %s" % RESOURCES[offset])
+            else:
+                owner = next(((at, i) for at, end, i, k in self.interfaces if at <= offset < end), None)
+                if owner is None or owner[1] is None:
+                    raise Unsupported("a resource at %d" % offset)
+                value = owner[1].resource(offset - owner[0])
+            if "SAMPLER" in kind or value is None:
+                samplers[slot] = value
+            elif "UAV" in kind:
+                uav[slot] = value
+            else:
+                srv[slot] = value
+        return srv, uav, samplers
 
     def tick(self, dt):
         from . import niagara
         system = self.system
         state = system.read(self.name + ".ExecutionState")
         self.state = int(state[0]) if state is not None else niagara.ACTIVE
-        born = 0
-        if self.state == niagara.ACTIVE and system.asked == niagara.ACTIVE:
-            for name in self.infos:
-                i0 = system.layout.vars[name][2]
-                count = int(system.data.ints[i0, 0])
-                if count > 0:
-                    self.asked = True
-                    born += count
-            if not self.asked:
-                n = dt * RATE + self.left
-                born = int(n)
-                self.left = n - born
-                self.guessed = self.guessed or born > 0
-        self.age += dt
-        self.born = born
-        if born:
-            self.birth = np.concatenate([self.birth, np.full(born, self.age)])
-            self.spawned += born
-        # as many as would be alive: those born within one lifetime
-        self.birth = self.birth[self.age - self.birth < LIFETIME]
-        n = len(self.birth)
-        if n > len(self.random):
-            self.random = np.concatenate([self.random, system.rng.random((n - len(self.random), RANDOMS))])
-        self._state(n)
-
-    def _state(self, n):
-        if not n:
+        if self.state in (niagara.INACTIVE_CLEAR, niagara.DISABLED):
             self.data.count = 0
+        spawns = self._spawns()
+        spawned = sum(s[0] for s in spawns)
+        existing = self.data.count
+        self.born = 0
+        if existing + spawned == 0:
+            self._advance(dt)
             return
-        r = self.random[:n]         # per-particle values, kept so a particle stands still between frames
-        life = AGES[0] + (AGES[1] - AGES[0]) * r[:, 0]
-        # a point on the upper half of a shell around the emitter (most effects rise: smoke, sparks,
-        # hair from a neck socket), facing away from it (what a velocity-aligned sprite lines up with)
-        z = r[:, 1]
-        angle = r[:, 2] * 2 * np.pi
-        ring = np.sqrt(np.maximum(0.0, 1.0 - z * z))
-        direction = np.stack([np.cos(angle) * ring, np.sin(angle) * ring, z], axis=1)
-        distance = (SPREAD[0] + (SPREAD[1] - SPREAD[0]) * r[:, 3]) * self.reach
-        position = direction * distance[:, None]
-        velocity = direction * 10.0
-        width = SIZE[0] + (SIZE[1] - SIZE[0]) * r[:, 7]
-        size = np.stack([width, width * 1.5], axis=1)
-        scale = self._curve("ScaleSpriteSize", life, 1)
-        if scale is not None:
-            size = size * scale
-        color = np.ones((n, 4))
-        rgb = self._curve("VectorFromCurve", life, 3)
-        if rgb is not None:
-            color[:, :3] = rgb
-        dynamic = np.ones((n, 4))
-        for i, name in enumerate(("FloatFromCurve.", "FloatFromCurve001", "FloatFromCurve002", "FloatFromCurve003")):
-            v = self._curve(name, life, 1)
-            if v is not None:
-                dynamic[:, i] = v[:, 0]
-        data = self.data
-        data.reserve(n)
-        data.count = n
-        put = self._put
-        put("Position", position)
-        put("Velocity", velocity)
-        put("Color", color)
-        put("SpriteSize", size)
-        put("SpriteRotation", np.zeros((n, 1)))
-        put("Scale", np.ones((n, 3)))
-        put("MeshOrientation", np.tile(np.array([0.0, 0.0, 0.0, 1.0]), (n, 1)))
-        put("DynamicMaterialParameter", dynamic)
-        for i in (1, 2, 3):
-            put("DynamicMaterialParameter%d" % i, np.ones((n, 4)))
-        put("SubImageIndex", np.zeros((n, 1)))
-        put("NormalizedAge", life[:, None])
-        put("MaterialRandom", r[:, 8:9])
-        put("RibbonWidth", np.full((n, 1), 10.0))
+        system.bind(self.store)
+        read_stride = max(self.data.floats.shape[1], 1)
+        out = self.layout.buffer(existing + spawned + 1)
+        write_stride = out.floats.shape[1]
+        counts = np.array([existing, 0], U)
+        engine = {
+            "InputFloat": self.data.floats[:self.layout.floats].view(U).ravel() if self.data.floats.size else np.zeros(1, U),
+            "InputInt": self.data.ints.view(U).ravel() if self.data.ints.size else np.zeros(1, U),
+            "StaticInputFloat": self.static,
+            "RWOutputFloat": out.floats.view(U).reshape(-1),
+            "RWOutputInt": out.ints.view(U).reshape(-1),
+            "RWInstanceCounts": counts,
+            "InputHalf": np.zeros(1, U), "RWOutputHalf": np.zeros(1, U),
+        }
+        if self.ids:
+            engine["FreeIDList"], engine["RWIDToIndexTable"] = self._free_ids(spawned)
+        image = self._image(spawns, existing, read_stride, write_stride, dt)
+        size = len(self.store.data) // 2
+        external = lambda part: np.frombuffer(bytes(part).ljust((len(part) + 15) // 16 * 16 + 16, b"\0"), U).reshape(-1, 4)
+        cb = {0: self._constants(image), 1: external(self.store.data[:size]), 2: external(self.store.data[size:])}
+        srv, uav, samplers = self._resources(engine)
+        groups = (existing + spawned + self.shader.group[0] - 1) // self.shader.group[0]
+        dx.Machine(self.shader, groups, cb, srv, uav, samplers).run()
+        alive = int(min(counts[1], write_stride))
+        out.count = alive
+        self.data = out
+        self.spawned += spawned
+        self.born = max(alive - existing, 0)
+        self.store.keep()
+        self._advance(dt)
 
-    def _put(self, name, values):
-        _, f0, _, nf, _ = self.layout.vars[name]
-        self.data.floats[f0:f0 + nf, :len(values)] = np.asarray(values, F).T
+    def _advance(self, dt):
+        self.previous = bytes(self.block)
+        self.age += dt
+        self.ticks += 1
+
+    def _free_ids(self, spawned):
+        """IDs free for this tick's new particles (those no live particle holds), and the ID to index table."""
+        _, _, i0, _, _ = self.layout.vars["ID"]
+        used = set(self.data.ints[i0, :self.data.count].tolist()) if self.data.count else set()
+        free, k = [], 0
+        while len(free) < spawned:
+            if k not in used:
+                free.append(k)
+            k += 1
+        top = max([k] + [u + 1 for u in used])
+        return np.array(free or [0], I).view(U), np.zeros(top + spawned + 1, U)
 
     def attribute(self, name):
+        """A particle attribute's rows (components x particles), or None."""
         v = self.layout.vars.get(name)
         if v is None:
             return None

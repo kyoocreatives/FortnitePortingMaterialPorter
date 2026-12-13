@@ -525,7 +525,7 @@ def finish(context, mesh, root):
             root[effect_replay.KEY_LOOP] = not root.get(effect_replay.KEY_REPEATS) and role not in ("trail", "swing", "event", "impact")
         return
     if not fx.get("Exports"):
-        # nothing can be played (GPU emitters only): its still pieces are put out of sight
+        # nothing can be played (an older app sends no program for GPU emitters only): its still pieces are put out of sight
         if root.parent is not None:
             for node in root.children:
                 for piece in node.children:

@@ -125,12 +125,15 @@ public class FShaderMapContent
         ShaderPlatform = EShaderPlatform.SP_PCD3D_SM5;
     }
 
+    // MP: a shader type's own frozen fields follow its FShader ones (FNiagaraShader's data interface parameters)
+    protected virtual FShader ReadShader(FMemoryImageArchive Ar) => new FShader(Ar);
+
     public virtual void Deserialize(FMemoryImageArchive Ar)
     {
         ShaderHash = Ar.ReadHashTable();
         ShaderTypes = Ar.ReadArray(() => new FHashedName(Ar));
         ShaderPermutations = Ar.ReadArray<int>();
-        Shaders = Ar.ReadArrayOfPtrs(() => new FShader(Ar));
+        Shaders = Ar.ReadArrayOfPtrs(() => ReadShader(Ar));
         ShaderPipelines = Ar.ReadArrayOfPtrs(() => new FShaderPipeline(Ar));
         if (Ar.Game >= GAME_UE5_2)
         {
@@ -193,6 +196,8 @@ public class FShader
     public int ResourceIndex;
     public uint NumInstructions;
     public uint SortKey;
+    // MP: FNiagaraShader's data interfaces, each one's parameters' offset in the shader's parameter struct (in script order)
+    public uint[]? NiagaraDataInterfaceOffsets;
     // public FShaderCode Code; // ?
 
     public FShader(FMemoryImageArchive Ar)

@@ -99,11 +99,11 @@ public static class Effects
 
     /// <summary>
     /// A system as its package's export map tells it, without reading it: the class of the object of its name, its emitters, how many
-    /// run on the GPU (a GPUComputeScript: not replayed) and what its renderers draw.
+    /// run on the GPU (a GPUComputeScript) and what its renderers draw.
     /// </summary>
     public sealed record Outline(string? Class, int Emitters, int Gpu, string[] Draws) : Unloaded.IOutline
     {
-        public bool Plays => Emitters > Gpu;
+        public bool Plays => Emitters > 0;
 
         public string Describe(string folder)
         {
@@ -157,11 +157,11 @@ public static class Effects
         }
     }
 
-    /// <summary>Whether any of a system's emitters is replayed (not all on the GPU), for the tab's filter.</summary>
+    /// <summary>Whether a system has emitters to replay (GPU ones from their shaders), for the tab's filter.</summary>
     public static bool Plays(UObject system)
     {
         if (Unloaded.Detail(system) is Outline outline) return outline.Plays;
-        return _plays.GetValue(system, s => new StrongBox<bool>(Emitters(s).Any(e => e.Sim != "GPU"))).Value;
+        return _plays.GetValue(system, s => new StrongBox<bool>(Emitters(s).Count > 0)).Value;
     }
 
     private static readonly ConditionalWeakTable<UObject, StrongBox<bool>> _plays = new();
@@ -307,15 +307,17 @@ public static class Effects
         return styles.Count == 0 ? null : $"Only with the {string.Join(", ", styles)} style{(styles.Count == 1 ? "" : "s")}.";
     }
 
-    /// <summary>What the export can't replay: GPU emitters have no script, so their particles come out still (niagara_gpu).</summary>
+    /// <summary>
+    /// What the replay of GPU emitters leaves out: their compiled shaders run (niagara_gpu), except those reading the scene,
+    /// the view or a mesh, which come out still (niagara_gpu_standin).
+    /// </summary>
     public static string? GpuNote(List<UObject> systems)
     {
         var emitters = systems.SelectMany(Emitters).ToList();
         var gpu = emitters.Count(e => e.Sim == "GPU");
         if (gpu == 0) return null;
-        return gpu == emitters.Count
-            ? "GPU-driven: particles come out still, without motion."
-            : $"{gpu} of {emitters.Count} emitters GPU-driven: those come out still.";
+        return (gpu == emitters.Count ? "GPU-driven" : $"{gpu} of {emitters.Count} emitters GPU-driven")
+               + ": replayed from the game's shaders; those that read the scene or a mesh come out still.";
     }
 
     /// <summary>Whether a name is set and isn't None.</summary>

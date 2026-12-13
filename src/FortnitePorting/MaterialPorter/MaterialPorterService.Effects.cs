@@ -43,7 +43,6 @@ public partial class MaterialPorterService
             system = (await Game.Provider.LoadPackageAsync(path)).GetExports().FirstOrDefault(e => e.ExportType == "NiagaraSystem")
                      ?? throw new FileNotFoundException("no Niagara system in " + path);
         if (system.ExportType != "NiagaraSystem") throw new ArgumentException(path + " is a " + system.ExportType + ", not a NiagaraSystem");
-        if (Effects.Emitters(system).All(e => e.Sim == "GPU")) throw new FileNotFoundException("no CPU emitter in " + system.Name);
         var effect = new Dictionary<string, object> { ["Kind"] = "System", ["Exports"] = Effects.Program(system), ["Fields"] = Effects.Fields(system) };
         return new JRaw(JsonConvert.SerializeObject(new
         {
