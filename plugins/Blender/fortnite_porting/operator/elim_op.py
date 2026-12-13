@@ -6,7 +6,7 @@ from ..material_porter import elimination
 
 class FPMP_OT_AddElimination(bpy.types.Operator):
     """The game's elimination on the active character from the current frame: the skin glows into the hologram, swaps
-    to the game's dissolve material and is eaten from the head down while digitize cubes fly to "Elim Target".
+    to the game's dissolve material and is eaten from the head down while the game's particles fly to "Elim Target" (the drone).
     Keyframe "Elim Progress" on "Elim Origin" to retime it"""
     bl_idname = "fpmp.add_elimination"
     bl_label = "Add Elimination Effect"
@@ -42,7 +42,7 @@ class FPMP_OT_AddElimination(bpy.types.Operator):
 
 
 class FPMP_OT_UpdateElimination(bpy.types.Operator):
-    """Replay the game particles after moving Elim Origin or Elim Target (the cubes follow them by themselves)"""
+    """Replay the game particles after moving Elim Origin or Elim Target"""
     bl_idname = "fpmp.update_elimination"
     bl_label = "Update Particles"
     bl_options = {'REGISTER', 'UNDO'}
@@ -57,7 +57,7 @@ class FPMP_OT_UpdateElimination(bpy.types.Operator):
 
 
 class FPMP_OT_RemoveElimination(bpy.types.Operator):
-    """Take the elimination off its character (its empties, cubes, light and particles; the parts keep their look)"""
+    """Take the elimination off its character (its empties, light and particles; the parts keep their look)"""
     bl_idname = "fpmp.remove_elimination"
     bl_label = "Remove Elimination"
     bl_options = {'REGISTER', 'UNDO'}

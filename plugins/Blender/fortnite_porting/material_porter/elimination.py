@@ -3,18 +3,17 @@
 What the game does (fpfork-private/docs/2026-12-13-elimination-effect.md): the skin glows into the blue grid hologram
 (NewDissolveGradient, 0.5 s), its slots swap to CharacterDeRezShader, whose DissolveGradientPercentage follows the
 cue's TransitionParam curve (1 -> 0 in 0.99 s) and eats the body from the head down, while NS_Player_Teleport_Out_Athena
-(spawned on FX_Chest) throws digitize cubes that the suction pulls to User.PointPosition (the drone above).
+(spawned on FX_Chest) throws digitize cubes that the suction pulls to User.PointPosition, and the teleportation drone
+(BP_TeleportationDrone) plays NS_Drone_Teleport_Out_Athena from its BeamOrigin.
 
-Here: two sphere empties, "Elim Origin" (the spawn point, holding the keyframable "Elim Progress") and "Elim Target"
-(User.PointPosition). Each part of the character gets mp_elim_t (seconds into the effect, driven by the progress), which
-its exact materials read (an object attribute: one material serves several characters at their own times), and an
-"MP Elimination" Geometry Nodes modifier doing the swap. The cubes (a GPU emitter in the game: no script to replay) are
-Geometry Nodes instances of the game's sm_elimcube with its material, released where the dissolve front passes and
-drawn to the target. The game's CPU emitters (flare, suction sprites, square lines) are replayed when the app can
-export the system.
+Here: two sphere empties, "Elim Origin" (FX_Chest, holding the keyframable "Elim Progress") and "Elim Target" (the
+drone's BeamOrigin: User.PointPosition and the drone system's place). Each part of the character gets mp_elim_t (seconds
+into the effect, driven by the progress), which its exact materials read (an object attribute: one material serves
+several characters at their own times), and an "MP Elimination" Geometry Nodes modifier doing the swap. Everything else
+is the game's: both systems exported by the app, their CPU emitters replayed. Their GPU emitters (Heavy_Cubes, the
+digitize cubes, and Remnants) have no script the replay can run yet: they stay hidden.
 """
 import json
-import math
 import urllib.parse
 import urllib.request
 
@@ -23,18 +22,19 @@ from mathutils import Vector
 
 DEREZ = "/Game/Packages/Fortress_SharedMaterials/Base_Material/CharacterDeRezShader.CharacterDeRezShader"
 SYSTEM = "/Game/Effects/Fort_Effects/Effects/Characters/Generic/ResIn/NS_Player_Teleport_Out_Athena.NS_Player_Teleport_Out_Athena"
+DRONE_SYSTEM = "/FNGameplayCues/Effects/Fort_Effects/Effects/Characters/Generic/ResIn/NS_Drone_Teleport_Out_Athena.NS_Drone_Teleport_Out_Athena"
 LIVE = ["NewDissolveGradient"]          # the skin's own game-driven parameter, built as a control (env.GAME_DRIVEN)
 
 PROGRESS = "Elim Progress"              # on the origin empty: 0 intact .. 1 the effect is over
 KEY = "mp_elim"                         # on the origin: the armature's name; on the target and pieces: the origin's
-KEY_ROLE = "mp_elim_role"               # origin, target, cubes, light, effect
+KEY_ROLE = "mp_elim_role"               # origin, target, light, effect, drone
 TIME = "mp_elim_t"                      # on each part: seconds into the effect (driven), read by its materials
-LENGTH = 5.5        # s at progress 1: the dissolve, then the cube cloud fading out
+LENGTH = 3.5        # s at progress 1: the glow, then the drone's 3 s (Teleport Bot Lifespan)
 GLOW = 0.5          # s: TFX_GlowCharacterMesh (EmissiveWarp 0 -> 1), then the slots swap
 DISSOLVE = 0.9872   # s: TransitionParam's last key (its tangents' unit)
-# s the curve is played over: the reference capture's pace (its body is gone 1.5 s after the swap; the asset's
-# timeline at rate 1 would take 0.5 s), and the share of it after which the last feet go (the material keeps 3 %)
-SPAN, END = 2.0, 0.75
+# the ResOut timeline plays at the CDO's Dissolve Timeline Playrate (1.0); when it finishes the pawn goes (the material
+# alone keeps 3 %, the feet, at 0)
+SPAN, END = DISSOLVE, 1.0
 # TransitionParam (GCN_RezOut CurveFloat_4): cubic 1 -> 0, tangents per second
 TANGENTS = (-3.2453454, -0.30705312)
 LIGHT_COLOR = (0.191202, 0.590619, 0.603827)    # Teleportation Light Color 79CACC (linear)
@@ -44,25 +44,12 @@ LIGHT_W = 120.0     # W at the curve's top (the game's 60, unitless and without 
 EDGE, LEADING, DIST = 0.42, 1.5, 180.0
 TIMING = "MP Elimination Timing"
 SWAP = "MP Elimination"
-CUBES = "MP Elimination Cubes"
 
 
 def transition(u):
     """TransitionParam at u (0..1 of its 0.9872 s): the cue's cubic key pair."""
     m0, m1 = TANGENTS[0] * DISSOLVE, TANGENTS[1] * DISSOLVE
     return (2 * u ** 3 - 3 * u ** 2 + 1) + m0 * (u ** 3 - 2 * u ** 2 + u) + m1 * (u ** 3 - u ** 2)
-
-
-def _release_u(k):
-    """The point of the transition (0..1) where the percentage falls to k (the curve only falls)."""
-    lo, hi = 0.0, 1.0
-    for _ in range(30):
-        mid = (lo + hi) / 2
-        if transition(mid) > k:
-            lo = mid
-        else:
-            hi = mid
-    return (lo + hi) / 2
 
 
 # ------------------------------------------------------------------ finding the character
@@ -372,269 +359,13 @@ def _mod_drive(mod, name, origin):
     _drive(_mod_input(mod, name), "value", origin, _time_expr())
 
 
-# ------------------------------------------------------------------ cubes
-
-def _sock(n, name, kind=None, out=False):
-    socks = n.outputs if out else n.inputs
-    for s in socks:
-        if s.name == name and getattr(s, "is_available", getattr(s, "enabled", True)) and (kind is None or s.type == kind):
-            return s
-    raise KeyError("%s.%s" % (n.bl_idname, name))
-
-
-class _G:
-    """Small helper building a geometry node tree."""
-
-    def __init__(self, tree):
-        self.t = tree
-        self.x = 0
-
-    def node(self, idname, **props):
-        n = self.t.nodes.new(idname)
-        for k, v in props.items():
-            setattr(n, k, v)
-        n.location = (self.x, 0)
-        self.x += 60
-        return n
-
-    def set(self, sock, v):
-        if isinstance(v, bpy.types.NodeSocket):
-            self.t.links.new(v, sock)
-        elif v is not None:
-            sock.default_value = v
-
-    def math(self, op, a, b=None, c=None, clamp=False):
-        n = self.node("ShaderNodeMath", operation=op, use_clamp=clamp)
-        for i, x in enumerate((a, b, c)):
-            self.set(n.inputs[i], x)
-        return n.outputs[0]
-
-    def vmath(self, op, a, b=None, scale=None):
-        n = self.node("ShaderNodeVectorMath", operation=op)
-        self.set(n.inputs[0], a)
-        if b is not None:
-            self.set(n.inputs[1], b)
-        if scale is not None:
-            self.set(_sock(n, "Scale"), scale)
-        return n.outputs["Value"] if op in ('LENGTH', 'DOT_PRODUCT', 'DISTANCE') else n.outputs["Vector"]
-
-    def rand(self, lo, hi, seed, kind='FLOAT', ident=None):
-        n = self.node("FunctionNodeRandomValue", data_type=kind)
-        self.set(_sock(n, "Min", 'VALUE' if kind == 'FLOAT' else 'VECTOR'), lo)
-        self.set(_sock(n, "Max", 'VALUE' if kind == 'FLOAT' else 'VECTOR'), hi)
-        self.set(_sock(n, "Seed"), seed)
-        if ident is not None:
-            self.set(_sock(n, "ID"), ident)
-        return _sock(n, "Value", 'VALUE' if kind == 'FLOAT' else 'VECTOR', out=True)
-
-    def smooth(self, a, b, x):
-        n = self.node("ShaderNodeMapRange", interpolation_type='SMOOTHSTEP')
-        self.set(n.inputs["Value"], x)
-        self.set(n.inputs["From Min"], a)
-        self.set(n.inputs["From Max"], b)
-        return n.outputs["Result"]
-
-
-def cubes_group(name, part_objs):
-    """The cube cloud: points on the parts (as posed now), each released when the dissolve front reaches its rest
-    height, then flung off the surface and drawn towards the target while it tumbles, shrinks and fades."""
-    g = bpy.data.node_groups.get(name)
-    if g is not None:
-        bpy.data.node_groups.remove(g)
-    g = bpy.data.node_groups.new(name, "GeometryNodeTree")
-    g.is_modifier = True
-    iface = g.interface
-    iface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
-    for label, kind, value, tip in (
-            ("Time", 'NodeSocketFloat', 0.0, "Seconds into the elimination (driven by Elim Progress)"),
-            ("Origin", 'NodeSocketObject', None, "The effect's spawn point (FX_Chest)"),
-            ("Target", 'NodeSocketObject', None, "Where the cubes are drawn (the game's User.PointPosition)"),
-            ("Cube", 'NodeSocketObject', None, "The cube drawn (the game's sm_elimcube)"),
-            ("Density", 'NodeSocketFloat', 330.0, "Cubes per square metre of the character's surface"),
-            ("Size", 'NodeSocketFloat', 0.7, "Cube size, x the game's 2.5 cm piece times its random scale"),
-            ("Pull", 'NodeSocketFloat', 0.85, "How far towards the target the cloud gets (0..1)"),
-            ("Life", 'NodeSocketFloat', 2.8, "Seconds a cube lasts after its release"),
-            ("Fall", 'NodeSocketFloat', 0.3, "Share of heavy cubes that drop instead of flying"),
-            ("Seed", 'NodeSocketInt', 0, "Random seed")):
-        s = iface.new_socket(label, in_out='INPUT', socket_type=kind)
-        s.description = tip
-        if value is not None:
-            s.default_value = value
-    iface.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
-    b = _G(g)
-    gi = b.node("NodeGroupInput")
-    go = b.node("NodeGroupOutput")
-    I = lambda n: gi.outputs[n]
-    # the parts as posed, in world space (the modifier's object stays at the origin)
-    join = b.node("GeometryNodeJoinGeometry")
-    for o in part_objs:
-        info = b.node("GeometryNodeObjectInfo", transform_space='RELATIVE')
-        info.inputs["Object"].default_value = o
-        g.links.new(info.outputs["Geometry"], join.inputs[0])
-    dist = b.node("GeometryNodeDistributePointsOnFaces", distribute_method='RANDOM')
-    g.links.new(join.outputs[0], dist.inputs["Mesh"])
-    b.set(dist.inputs["Density"], I("Density"))
-    b.set(dist.inputs["Seed"], I("Seed"))
-    pts = dist.outputs["Points"]
-    # stash the surface normal before anything replaces the geometry's fields
-    store_n = b.node("GeometryNodeStoreNamedAttribute", data_type='FLOAT_VECTOR', domain='POINT')
-    store_n.inputs["Name"].default_value = "mp_elim_normal"
-    g.links.new(pts, store_n.inputs["Geometry"])
-    g.links.new(dist.outputs["Normal"], _sock(store_n, "Value", 'VECTOR'))
-    pts = store_n.outputs["Geometry"]
-    ident = b.node("GeometryNodeInputIndex").outputs[0]
-    seed = I("Seed")
-    # rest height (cm) -> the percentage the material cuts it at -> the transition point -> release time
-    rest = b.node("GeometryNodeInputNamedAttribute", data_type='FLOAT_VECTOR')
-    rest.inputs["Name"].default_value = "rest_position"
-    rz = b.node("ShaderNodeSeparateXYZ")
-    g.links.new(_sock(rest, "Attribute", out=True), rz.inputs[0])
-    mask = b.math('SUBTRACT', 1.0, b.math('DIVIDE', b.math('MULTIPLY', rz.outputs["Z"], 100.0), DIST), clamp=True)
-    jitter = b.rand(-0.06, 0.06, b.math('ADD', seed, 11), ident=ident)
-    k = b.math('SUBTRACT', 1.0, b.math('DIVIDE', b.math('ADD', b.math('ADD', mask, EDGE), jitter), LEADING), clamp=True)
-    curve = b.node("ShaderNodeFloatCurve")
-    pts_c = curve.mapping.curves[0].points
-    samples = [i / 16 for i in range(17)]
-    while len(pts_c) < len(samples):
-        pts_c.new(0.5, 0.5)
-    for p, x in zip(pts_c, samples):
-        p.location = (x, _release_u(x))
-    curve.mapping.update()
-    b.set(curve.inputs["Factor"], 1.0)
-    g.links.new(k, curve.inputs["Value"])
-    release = b.math('MULTIPLY_ADD', curve.outputs["Value"], SPAN, GLOW)
-    age = b.math('SUBTRACT', I("Time"), release)
-    # the heavy ones drop and lie on the floor: a shorter life than the flying cloud's
-    heavy = b.math('LESS_THAN', b.rand(0.0, 1.0, b.math('ADD', seed, 17), ident=ident), I("Fall"))
-    life = b.math('MULTIPLY', b.math('MULTIPLY', I("Life"), b.rand(0.85, 1.15, b.math('ADD', seed, 3), ident=ident)),
-                  b.math('MULTIPLY_ADD', heavy, -0.45, 1.0))
-    alive = b.node("FunctionNodeBooleanMath", operation='AND')
-    g.links.new(b.math('GREATER_THAN', age, 0.0), alive.inputs[0])
-    g.links.new(b.math('LESS_THAN', age, life), alive.inputs[1])
-    gone = b.node("FunctionNodeBooleanMath", operation='NOT')
-    g.links.new(alive.outputs[0], gone.inputs[0])
-    delete = b.node("GeometryNodeDeleteGeometry", domain='POINT')
-    g.links.new(pts, delete.inputs["Geometry"])
-    g.links.new(gone.outputs[0], delete.inputs["Selection"])
-    pts = delete.outputs[0]
-    # motion: a burst off the surface, the pull towards the target (eased, never all the way), a slow rise, and for
-    # the heavy ones gravity down to the character's feet
-    pos = b.node("GeometryNodeInputPosition").outputs[0]
-    normal = b.node("GeometryNodeInputNamedAttribute", data_type='FLOAT_VECTOR')
-    normal.inputs["Name"].default_value = "mp_elim_normal"
-    nrm = _sock(normal, "Attribute", out=True)
-    tgt = b.node("GeometryNodeObjectInfo", transform_space='RELATIVE')
-    b.set(tgt.inputs["Object"], I("Target"))
-    org = b.node("GeometryNodeObjectInfo", transform_space='RELATIVE')
-    b.set(org.inputs["Object"], I("Origin"))
-    burst = b.math('MULTIPLY', b.rand(0.03, 0.12, b.math('ADD', seed, 5), ident=ident),
-                   b.math('SUBTRACT', 1.0, b.math('EXPONENT', b.math('DIVIDE', age, -0.12))))
-    off_burst = b.vmath('SCALE', nrm, scale=burst)
-    pull = b.math('MULTIPLY', b.math('MULTIPLY', I("Pull"), b.rand(0.55, 1.0, b.math('ADD', seed, 7), ident=ident)),
-                  b.smooth(0.0, 0.7, b.math('DIVIDE', age, life)))
-    to_target = b.vmath('SUBTRACT', tgt.outputs["Location"], pos)
-    spread = b.vmath('SCALE', b.rand((-0.25, -0.25, 0.05), (0.25, 0.25, 0.5), b.math('ADD', seed, 13), kind='FLOAT_VECTOR', ident=ident),
-                     scale=b.math('DIVIDE', age, life))
-    off_pull = b.vmath('ADD', b.vmath('SCALE', to_target, scale=pull), spread)
-    floor_z = b.node("ShaderNodeSeparateXYZ")
-    b.set(floor_z.inputs[0], org.outputs["Location"])
-    pz = b.node("ShaderNodeSeparateXYZ")
-    b.set(pz.inputs[0], pos)
-    # heavy: no pull, gravity (x0.6: drag) until it lies on the floor below the origin's character
-    drop = b.math('MINIMUM', b.math('MULTIPLY', b.math('MULTIPLY', age, age), 2.9),
-                  b.math('MAXIMUM', b.math('SUBTRACT', pz.outputs["Z"], floor_z.outputs["Z"]), 0.0))
-    fall = b.node("ShaderNodeCombineXYZ")
-    b.set(fall.inputs["Z"], b.math('MULTIPLY', drop, -1.0))
-    mix = b.node("ShaderNodeMix", data_type='VECTOR')
-    b.set(_sock(mix, "Factor", 'VALUE'), heavy)
-    b.set(_sock(mix, "A", 'VECTOR'), off_pull)
-    b.set(_sock(mix, "B", 'VECTOR'), fall.outputs[0])
-    offset = b.vmath('ADD', off_burst, _sock(mix, "Result", 'VECTOR', out=True))
-    setp = b.node("GeometryNodeSetPosition")
-    g.links.new(pts, setp.inputs["Geometry"])
-    b.set(setp.inputs["Offset"], offset)
-    pts = setp.outputs[0]
-    # turn: a random start, tumbling about a random axis
-    start = b.node("FunctionNodeEulerToRotation")
-    b.set(start.inputs[0], b.rand((0, 0, 0), (6.283, 6.283, 6.283), b.math('ADD', seed, 19), kind='FLOAT_VECTOR', ident=ident))
-    spin = b.node("FunctionNodeAxisAngleToRotation")
-    b.set(spin.inputs["Axis"], b.rand((-1, -1, -1), (1, 1, 1), b.math('ADD', seed, 23), kind='FLOAT_VECTOR', ident=ident))
-    b.set(spin.inputs["Angle"], b.math('MULTIPLY', age, b.rand(1.5, 5.0, b.math('ADD', seed, 29), ident=ident)))
-    rot = b.node("FunctionNodeRotateRotation")
-    b.set(rot.inputs["Rotation"], start.outputs[0])
-    b.set(rot.inputs["Rotate By"], spin.outputs[0])
-    # size: pops in, shrinks over its last 0.35 s
-    grow = b.smooth(0.0, 0.08, age)
-    shrink = b.math('SUBTRACT', 1.0, b.smooth(b.math('SUBTRACT', life, 0.35), life, age))
-    scale = b.math('MULTIPLY', b.math('MULTIPLY', I("Size"), b.rand(0.8, 1.9, b.math('ADD', seed, 31), ident=ident)),
-                   b.math('MULTIPLY', grow, shrink))
-    cube = b.node("GeometryNodeObjectInfo", transform_space='ORIGINAL')
-    cube.inputs["As Instance"].default_value = True
-    b.set(cube.inputs["Object"], I("Cube"))
-    inst = b.node("GeometryNodeInstanceOnPoints")
-    g.links.new(pts, inst.inputs["Points"])
-    g.links.new(cube.outputs["Geometry"], inst.inputs["Instance"])
-    b.set(inst.inputs["Rotation"], rot.outputs[0])
-    b.set(inst.inputs["Scale"], scale)
-    geo = inst.outputs[0]
-    # the cube material's particle values (env.particle_color): its alpha cuts it away along UV1 as it fades
-    fade = b.math('SUBTRACT', 1.0, b.smooth(b.math('SUBTRACT', life, 0.6), life, age))
-    for aname, kind, value in (("mp_particle", 'FLOAT', 1.0), ("mp_particle_color", 'FLOAT_COLOR', None)):
-        st = b.node("GeometryNodeStoreNamedAttribute", data_type=kind, domain='INSTANCE')
-        st.inputs["Name"].default_value = aname
-        g.links.new(geo, st.inputs["Geometry"])
-        if kind == 'FLOAT':
-            _sock(st, "Value", 'VALUE').default_value = value
-        else:
-            col = b.node("FunctionNodeCombineColor")
-            for c in "RGB":
-                col.inputs["Red" if c == "R" else "Green" if c == "G" else "Blue"].default_value = 1.0
-            b.set(col.inputs["Alpha"], fade)
-            g.links.new(col.outputs[0], _sock(st, "Value", 'RGBA'))
-        geo = st.outputs[0]
-    g.links.new(geo, go.inputs[0])
-    try:
-        from .layout.frames import arrange
-        arrange(g)
-    except Exception:
-        pass
-    return g
-
-
-def _game_cube():
-    """The game's sm_elimcube with its exact material, from an imported NS_Player_Teleport_Out_Athena, else a 2.5 cm
-    cube with the material's values (M_Elimination_DigitizeCubes: Color 0.32 0.98 1, metallic 0.75, roughness 0.25)."""
-    found = next((o for o in bpy.data.objects if o.type == 'MESH' and o.name.split(".")[0] == "sm_elimcube"), None)
-    if found is not None:
-        return found
-    cube = bpy.data.objects.get("Elim Cube")
-    if cube is not None:
-        return cube
-    import bmesh
-    me = bpy.data.meshes.new("Elim Cube")
-    bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=0.025)
-    bm.to_mesh(me)
-    bm.free()
-    mat = bpy.data.materials.get("Elim Cube (stand-in)") or bpy.data.materials.new("Elim Cube (stand-in)")
-    mat.use_nodes = True
-    p = mat.node_tree.nodes.get("Principled BSDF")
-    if p is not None:
-        p.inputs["Base Color"].default_value = (0.316651, 0.978124, 1.0, 1.0)
-        p.inputs["Metallic"].default_value = 0.75
-        p.inputs["Roughness"].default_value = 0.25
-    me.materials.append(mat)
-    cube = bpy.data.objects.new("Elim Cube", me)
-    return cube
-
-
 # ------------------------------------------------------------------ the game's system (CPU emitters)
 
-def import_system(report, settings=None):
-    """NS_Player_Teleport_Out_Athena exported by the FP app (effect-payload: by path, no Effects listing) and imported
-    here; its root empty, or None. settings: import option overrides ("Name:Value;...")."""
+def import_system(report, settings=None, path=SYSTEM):
+    """A game system exported by the FP app (effect-payload: by path, no Effects listing) and imported here; its root
+    empty, or None. settings: import option overrides ("Name:Value;...")."""
     from . import hook
-    query = {"path": SYSTEM}
+    query = {"path": path}
     if settings:
         query["settings"] = settings
     url = "%s/effect-payload?%s" % (hook.URL, urllib.parse.urlencode(query))
@@ -642,10 +373,10 @@ def import_system(report, settings=None):
         with urllib.request.urlopen(url, timeout=300) as r:
             result = json.loads(r.read())
     except Exception as e:      # the app closed, or older than the route
-        report("Game particles not imported (%s): the cubes only" % e)
+        report("%s not imported (%s): is the FP app running?" % (path.rsplit(".", 1)[-1], e))
         return None
     if not result.get("Exports"):
-        report("The app exported nothing for the elimination's particles: the cubes only")
+        report("The app exported nothing for %s" % path.rsplit(".", 1)[-1])
         return None
     from ..processing.importer import Importer
     before = set(bpy.data.objects)
@@ -660,8 +391,8 @@ def _ue_point(p, scale):
 
 
 def setup_system(origin, rig, root, start, report):
-    """The game's system on the character at the swap: its GPU emitters (cubes, remnants) hidden, the cubes being our
-    own; the suction drawn to the target."""
+    """The game's system on the character at the swap, User.PointPosition at the target. Its GPU emitters (cubes,
+    remnants) hidden: no script to replay them yet."""
     from . import effect_replay
     target = _target(origin)
     effect_replay.attach(root, rig)
@@ -676,27 +407,36 @@ def setup_system(origin, rig, root, start, report):
         if emitter.get("mp_effect") == "Emitter (GPU)":
             for o in [emitter] + list(emitter.children_recursive):
                 o.hide_render = o.hide_viewport = True
-    _chest_socket(root, rig)
+    _stand_in_sockets(root, rig)
     for line in effect_replay.play(root):
         report(line)
 
 
-def _chest_socket(root, rig):
-    """A skeleton without FX_Chest (older bodies): the system's spawn socket put on the chest bone, so the flare and
-    suction start at the chest rather than at the feet."""
+# the FX sockets the cue's systems read, for skeletons without them (older bodies): the bone each stands on
+FX_SOCKETS = {"fx_chest": ("spine_05", "spine_04", "spine_03"), "fx_head": ("head",), "root_effect": ("root",)}
+
+
+def _stand_in_sockets(root, rig):
+    """Missing FX sockets put on their nearest bones, so the flare, suction and drone beam start on the body rather
+    than at the armature's origin."""
     import base64, zlib
     from .effect_replay import stand
     bones = {b.name.lower(): b.name for b in rig.data.bones}
     text = bpy.data.texts.get(str(root.get(stand.KEY_PROGRAM) or ""))
-    if "fx_chest" in bones or text is None:
+    if text is None:
         return
     data = json.loads(zlib.decompress(base64.b64decode(text.as_string().replace("\n", ""))).decode("utf-8"))
-    sockets = data.setdefault("Sockets", {}) or {}
-    bone = next((bones[n] for n in ("spine_05", "spine_04", "spine_03") if n in bones), None)
-    if bone is None or "fx_chest" in sockets:
+    sockets = data.get("Sockets") or {}
+    added = False
+    for name, on in FX_SOCKETS.items():
+        bone = next((bones[n] for n in on if n in bones), None)
+        if name in bones or name in sockets or bone is None:
+            continue
+        sockets[name] = {"Bone": bone, "Location": {"X": 0, "Y": 0, "Z": 0},
+                         "Rotation": {"Pitch": 0, "Yaw": 0, "Roll": 0}, "Scale": {"X": 1, "Y": 1, "Z": 1}}
+        added = True
+    if not added:
         return
-    sockets["fx_chest"] = {"Bone": bone, "Location": {"X": 0, "Y": 0, "Z": 0},
-                           "Rotation": {"Pitch": 0, "Yaw": 0, "Roll": 0}, "Scale": {"X": 1, "Y": 1, "Z": 1}}
     data["Sockets"] = sockets
     packed = base64.b64encode(zlib.compress(json.dumps(data).encode("utf-8"))).decode("ascii")
     text.clear()
@@ -704,6 +444,20 @@ def _chest_socket(root, rig):
 
 
 # ------------------------------------------------------------------ the whole effect
+
+def setup_drone(origin, target, rig, root, start, report):
+    """NS_Drone_Teleport_Out_Athena at the target (the drone's BeamOrigin), from the swap. It samples the eliminated
+    character's bones (its User.SkeletalMesh): held by the armature like the player's system."""
+    from . import effect_replay
+    effect_replay.attach(root, rig)
+    root.location = rig.matrix_world.inverted() @ target.matrix_world.translation
+    root[KEY], root[KEY_ROLE] = origin.name, "drone"
+    _stand_in_sockets(root, rig)
+    root["Start Frame"] = int(start)
+    root["Loop"] = False
+    for line in effect_replay.play(root):
+        report(line)
+
 
 def _target(origin):
     return next((o for o in bpy.data.objects if o.get(KEY_ROLE) == "target" and o.get(KEY) == origin.name), None)
@@ -746,13 +500,13 @@ def add(context, rig, frame=None, game_particles=True, report=print, settings=No
         origin[PROGRESS] = 0.0
     ui = origin.id_properties_ui(PROGRESS)
     ui.update(min=0.0, max=1.0, soft_min=0.0, soft_max=1.0, description="0: the character as it is; 1: the elimination "
-              "is over (%.1f s: glow %.1f s, dissolve %.1f s, then the cubes fade)" % (LENGTH, GLOW, SPAN))
+              "is over (%.1f s: glow %.1f s, dissolve %.2f s, then the drone's effect)" % (LENGTH, GLOW, SPAN))
     target = _target(origin)
     if target is None:
         target = bpy.data.objects.new("Elim Target", None)
         target.empty_display_type = 'SPHERE'
         target.empty_display_size = 0.2
-        # as in the reference: a body-width aside and a little above the chest
+        # the drone's BeamOrigin (where the game spawns the drone isn't in its data): a body-width aside, above the chest
         target.location = origin.location + Vector((-0.9, 0.0, 0.45))
         target[KEY], target[KEY_ROLE] = origin.name, "target"
         _link(col, target)
@@ -791,23 +545,17 @@ def add(context, rig, frame=None, game_particles=True, report=print, settings=No
                 _link(col, o)
     if root is not None:
         setup_system(origin, rig, root, frame + round(GLOW * fps), report)
-    # the cubes
-    cubes = next((o for o in bpy.data.objects if o.get(KEY_ROLE) == "cubes" and o.get(KEY) == origin.name), None)
-    if cubes is None:
-        cubes = bpy.data.objects.new("Elim Cubes", bpy.data.meshes.new("Elim Cubes"))
-        cubes[KEY], cubes[KEY_ROLE] = origin.name, "cubes"
-        _link(col, cubes)
-    cube = _game_cube()
-    if cube.name not in col.objects and not cube.users_collection:
-        _link(col, cube)
-    cube.hide_render = cube.hide_viewport = True        # drawn only as the instances
-    tree = cubes_group("%s %s" % (CUBES, rig.name), objs)
-    mod = cubes.modifiers.get(CUBES) or cubes.modifiers.new(CUBES, 'NODES')
-    mod.node_group = tree
-    _mod_set(mod, "Origin", origin)
-    _mod_set(mod, "Target", target)
-    _mod_set(mod, "Cube", cube)
-    _mod_drive(mod, "Time", origin)
+    # the drone's system at the target (all CPU emitters)
+    drone = next((o for o in bpy.data.objects if o.get(KEY_ROLE) == "drone" and o.get(KEY) == origin.name), None)
+    if drone is None and game_particles:
+        drone = import_system(report, settings, DRONE_SYSTEM)
+        if drone is not None:
+            for o in [drone] + list(drone.children_recursive):
+                for c in list(o.users_collection):
+                    c.objects.unlink(o)
+                _link(col, o)
+    if drone is not None:
+        setup_drone(origin, target, rig, drone, frame + round(GLOW * fps), report)
     # the teleportation light (colour 79CACC, LightIntensity curve over the dissolve)
     light = next((o for o in bpy.data.objects if o.get(KEY_ROLE) == "light" and o.get(KEY) == origin.name), None)
     if light is None:
@@ -843,12 +591,17 @@ def _fcurves(obj):
 
 
 def update(context, origin, report=print):
-    """After moving the target or the origin: the game particles replayed with them (the cubes follow by themselves)."""
-    root = next((o for o in bpy.data.objects if o.get(KEY_ROLE) == "effect" and o.get(KEY) == origin.name), None)
+    """After moving the target or the origin: the game's systems replayed with them."""
     rig = bpy.data.objects.get(str(origin.get(KEY)))
-    if root is None or rig is None:
-        return
-    setup_system(origin, rig, root, int(root.get("Start Frame", context.scene.frame_current)), report)
+    for role in ("effect", "drone"):
+        root = next((o for o in bpy.data.objects if o.get(KEY_ROLE) == role and o.get(KEY) == origin.name), None)
+        if root is None or rig is None:
+            continue
+        start = int(root.get("Start Frame", context.scene.frame_current))
+        if role == "effect":
+            setup_system(origin, rig, root, start, report)
+        elif (target := _target(origin)) is not None:
+            setup_drone(origin, target, rig, root, start, report)
 
 
 def remove(origin):
@@ -856,8 +609,8 @@ def remove(origin):
     for o in list(bpy.data.objects):
         if o.get(KEY) != origin.name or o == origin:
             continue
-        if o.get(KEY_ROLE) in ("target", "cubes", "light", "effect"):
-            for c in [o] + (list(o.children_recursive) if o.get(KEY_ROLE) == "effect" else []):
+        if o.get(KEY_ROLE) in ("target", "cubes", "light", "effect", "drone"):
+            for c in [o] + (list(o.children_recursive) if o.get(KEY_ROLE) in ("effect", "drone") else []):
                 bpy.data.objects.remove(c, do_unlink=True)
             continue
         if o.animation_data:
