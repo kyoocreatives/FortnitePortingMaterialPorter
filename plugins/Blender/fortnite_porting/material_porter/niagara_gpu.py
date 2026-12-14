@@ -412,7 +412,7 @@ class Emitter:
 
     def fill(self):
         from . import niagara
-        struct.pack_into("<iiffii", self.block, 0, self.data.count, self.spawned, 1.0, self.age, self.seed, self.instance_seed)
+        struct.pack_into("<iiffii", self.block, 0, self.data.count, self.spawned, self.system.spawn_scale(self.name), self.age, self.seed, self.instance_seed)
 
     # --- a tick ----------------------------------------------------------------------------------
     def _spawns(self):

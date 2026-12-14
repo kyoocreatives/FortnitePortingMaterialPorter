@@ -32,6 +32,7 @@ from .stand import (
 from .points import Track, bind_parameters, bindings, bound, component_light, particle_lights, points
 from .nodes import group, ribbons
 from .offset import APPLIED
+from . import controls
 
 
 def _set(modifier, tree, name, value):
@@ -156,6 +157,7 @@ def _user(root, system):
             name = own
         value = root[name]
         system.set_user(name, list(value) if hasattr(value, "__len__") else value)
+    controls.apply(root, system)
 
 
 # a reactive outfit's effects build up as the game raises this over a match (SypherPK's 0 to 5);

@@ -96,7 +96,7 @@ class Emitter:
                     self.asked = True
                     born += count
             if not self.asked:
-                n = dt * RATE + self.left
+                n = dt * RATE * self.system.spawn_scale(self.name) + self.left
                 born = int(n)
                 self.left = n - born
                 self.guessed = self.guessed or born > 0

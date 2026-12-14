@@ -469,6 +469,41 @@ class FPMP_PT_Effect(bpy.types.Panel):
             col.prop(root, "fpmp_effect_offset", text="Offset" if len(roots) == 1 else root.name)
 
 
+class FPMP_PT_EffectControls(bpy.types.Panel):
+    """The active effect's density, speed and User parameters: a change replays it (and the UE bridge sends it)"""
+    bl_label = "Controls"
+    bl_idname = "FPMP_PT_effect_controls"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "Fortnite Porting"
+    bl_parent_id = "FPMP_PT_effect"
+
+    @classmethod
+    def poll(cls, context):
+        return len(_effect_roots(context.active_object)) == 1
+
+    def draw(self, context):
+        from ..material_porter.effect_replay import controls
+        root = _effect_roots(context.active_object)[0]
+        controls.user_changed(root)
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        col = layout.column(align=True)
+        col.prop(root, "fpmp_fx_density")
+        col.prop(root, "fpmp_fx_speed")
+        nodes = controls.emitter_nodes(root)
+        if nodes:
+            col = layout.column(heading="Emitters", align=True)
+            for node in nodes:
+                col.prop(node, "fpmp_fx_density", text=node[effects.KEY_EMITTER])
+        names = [k for k, _ in controls.user_values(root)]
+        if names:
+            col = layout.column(heading="Parameters", align=True)
+            for name in names:
+                col.prop(root, '["%s"]' % name, text=name.split(".", 1)[1])
+
+
 class FPMP_OT_AddShellFur(bpy.types.Operator):
     """Shell fur on the selected faces of the active mesh (select them in Edit Mode)"""
     bl_idname = "fpmp.add_shell_fur"
@@ -550,7 +585,7 @@ def _set_animated(scene, on):
     material_time.set_animated(on, scene)
 
 
-classes = (FPMP_OT_ConvertExact, FPMP_OT_RemoveWrap, FPMP_OT_ReplayEffect, FPMP_OT_MaterialAnimation, FPMP_OT_BakeRVT, FPMP_OT_RoadFromCurve, FPMP_OT_RestoreLandscape, FPMP_PT_Effect, FPMP_PT_Exact, FPMP_OT_CreatureRig, FPMP_OT_OfficialRig, FPMP_OT_VehicleRig, FPMP_OT_LegoRig,
+classes = (FPMP_OT_ConvertExact, FPMP_OT_RemoveWrap, FPMP_OT_ReplayEffect, FPMP_OT_MaterialAnimation, FPMP_OT_BakeRVT, FPMP_OT_RoadFromCurve, FPMP_OT_RestoreLandscape, FPMP_PT_Effect, FPMP_PT_EffectControls, FPMP_PT_Exact, FPMP_OT_CreatureRig, FPMP_OT_OfficialRig, FPMP_OT_VehicleRig, FPMP_OT_LegoRig,
            FPMP_OT_AddShellFur, FPMP_OT_RemoveShellFur, FPMP_PT_ShellFur)
 
 

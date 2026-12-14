@@ -137,7 +137,7 @@ class Emitter:
 
     def fill(self):
         """The emitter's constant block as it stands before a tick."""
-        struct.pack_into("<iiffii", self.block, 0, self.data.count, self.spawned, 1.0, self.age, self.seed, self.instance_seed)
+        struct.pack_into("<iiffii", self.block, 0, self.data.count, self.spawned, self.system.spawn_scale(self.name), self.age, self.seed, self.instance_seed)
 
     def tick(self, dt):
         system = self.system
@@ -252,6 +252,14 @@ class System:
     sample, by package (both as the app exports them). user: {parameter name: floats} over the
     asset's own. sockets: the sockets a trail's filtered sockets stand for. strict: an emitter's
     script failure raises (tests) instead of leaving the emitter out."""
+
+    # the effect's controls (Effect Controls panel): its simulation speed, and each emitter's spawn
+    # count scale (Engine.Emitter.SpawnCountScale, which the spawn modules multiply their counts by)
+    time_scale = 1.0
+    spawn_scales = {}
+
+    def spawn_scale(self, emitter):
+        return float(self.spawn_scales.get(emitter, 1.0))
 
     def __init__(self, exports, seed=1, user=None, strict=False, fields=None, sockets=None):
         self.exports, self.strict = exports, strict
@@ -595,6 +603,7 @@ class System:
         return buffer
 
     def tick(self, dt):
+        dt *= self.time_scale
         self.dt = dt
         if self.ground is None:
             self.ground = 0.0

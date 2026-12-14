@@ -182,9 +182,10 @@ class Emitter:
                     if since <= at < until:
                         amount = spawn.get("Amount") or {}
                         low, high = int(amount.get("Min", 1)), int(amount.get("Max", amount.get("Min", 1)))
-                        times += [at] * int(self.system.rng.integers(min(low, high), max(low, high) + 1))
+                        n = int(self.system.rng.integers(min(low, high), max(low, high) + 1))
+                        times += [at] * int(round(n * self.system.spawn_scale(self.name)))
                 else:
-                    rate = float(Distribution(spawn.get("Rate"), 60.0, 1).low[0])
+                    rate = float(Distribution(spawn.get("Rate"), 60.0, 1).low[0]) * self.system.spawn_scale(self.name)
                     a, b = max(since, at), min(until, start + self.duration)
                     if b > a and rate > 0:
                         n = (b - a) * rate + self.left
