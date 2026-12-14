@@ -22,6 +22,11 @@ def import_mesh_file(options, path):
     return import_exact_colors(options, path)
 
 
+def join_quads(me):
+    from .quads import join_quads as join
+    join(me)
+
+
 def override_colors(me, colors):
     from .meshes import override_colors as write
     write(me, colors)

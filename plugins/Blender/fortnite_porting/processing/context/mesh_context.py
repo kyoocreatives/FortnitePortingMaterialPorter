@@ -175,13 +175,7 @@ class MeshImportContext(LightImportMixin):     # MP: spot and rect lights
             imported_mesh = get_armature_mesh(imported_object)
 
             if EPolygonType(self.options.get("PolygonType")) == EPolygonType.QUADS and imported_mesh is not None:
-                bm = bmesh.new()
-                bm.from_mesh(imported_mesh.data)
-                bmesh.ops.join_triangles(bm, faces=bm.faces[:], cmp_uvs=True,
-                                         angle_face_threshold=radians(40), angle_shape_threshold=radians(40))
-                bm.to_mesh(imported_mesh.data)
-                bm.free()
-                imported_mesh.data.update()
+                mp.join_quads(imported_mesh.data)     # MP: keeps the game's normals and diagonals
 
         if (override_vertex_colors := mesh.get("OverrideVertexColors")) and len(override_vertex_colors) > 0:
             imported_mesh.data = imported_mesh.data.copy()
