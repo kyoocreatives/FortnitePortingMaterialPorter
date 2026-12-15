@@ -5,7 +5,15 @@ An unofficial fork of [FortnitePorting](https://github.com/h4lfheart/FortnitePor
 **Version numbers:** versions now read like `fpv-4.3.5/mpv-1.13.0`: the FortnitePorting version this fork is merged with, then the fork's own version. They replace `4.0.0-mp.N`.
 
 **This release**
-- HammerVice's jaw no longer breaks when its anim blueprint's script-driven bone nodes are replayed (UE bridge renders).
+- GPU effects: Niagara emitters that run on the GPU now replay in Blender from the game's own compiled shaders, so rain, sparks and similar effects show up.
+- Effect Controls: an effect now has its own panel (sidebar > Fortnite Porting > Effect > Controls) for density, per-emitter density, simulation speed and user parameters. The effect replays as you change them.
+- Weapon and item effects: projectile, muzzle and explosion effects are found for weapons and grenades, and the Item page lets you pick which ones come with a weapon.
+- Elimination effect, built from the game's own timing and assets, with origin and target empties.
+- Emote import keeps your animation, fits the timeline and takes the body type from the target.
+- Faster: the Maps tab lists maps in a few seconds instead of over a minute, and map imports into an open Blender are several times faster.
+- Scatter culling no longer re-evaluates on every camera move.
+- Quads import keeps the game's normals and quad diagonals (Rocket Racing car reflections were broken).
+- Shell fur: each part draws its own layer count and depth.
 
 **What it adds**
 - Exact materials, rebuilt from each material's Unreal graph. *Settings > Blender > Prefer FP Shaders for Characters* keeps FortnitePorting's shaders for character materials it has one for.
