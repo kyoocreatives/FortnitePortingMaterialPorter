@@ -64,6 +64,8 @@ def scene_load_handler(filepath):
 
 def register():
     global server
+    from . import errjournal     # MP: tracebacks to the local error journal (opt-in by folder)
+    errjournal.install("fortnite_porting")
     profile = resolve_export_profile(bpy.app.version)
     server = Server.create()
     server.start()
