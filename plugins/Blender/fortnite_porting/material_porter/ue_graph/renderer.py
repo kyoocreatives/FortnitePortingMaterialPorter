@@ -367,6 +367,9 @@ class RendererMixin:
             return self._hook("particle_speed", lambda: self.stand_in("ParticleSpeed as 0", self.const(0.0)))
         if t == "PerInstanceFadeAmount":
             return self.stand_in("%s as 0" % t, self.const(0.0))
+        if t == "DistanceCullFade":
+            # the primitive's fade-in once done (UE's FadeTimeScaleBias is (0, 1) when not fading): 1
+            return self.const(1.0)
         if t in SHELL_ATTRIBUTES:
             # the shell copy's layer (0 off the copies: the mesh itself, the base layer)
             name = SHELL_ATTRIBUTES[t]
