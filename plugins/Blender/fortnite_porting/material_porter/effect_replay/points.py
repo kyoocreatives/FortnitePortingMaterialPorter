@@ -76,10 +76,11 @@ def bind_parameters(piece, carriers, bound, history, start, loop):
 
 
 class Track:
-    """An emitter's particles over the frames, one attribute at a time."""
+    """An emitter's particles over the frames, one attribute at a time. params: emitter, system and user
+    values per frame ({name: [floats or None]}), which every particle of a frame reads alike."""
 
-    def __init__(self, emitter, frames):
-        self.layout, self.frames = emitter.layout, frames
+    def __init__(self, emitter, frames, params=None):
+        self.layout, self.frames, self.params = emitter.layout, frames, params or {}
         self.counts = np.array([f[0].shape[1] for f in frames], np.int64)
         self.total = int(self.counts.sum())
         self.frame = np.repeat(np.arange(len(frames), dtype=np.int32), self.counts)
@@ -87,22 +88,79 @@ class Track:
         self.run = np.concatenate([f[2] if len(f) > 2 else np.zeros(f[0].shape[1], np.int32) for f in frames]) if frames else np.zeros(0, np.int32)
 
     def has(self, name):
-        return name in self.layout.vars
+        return name in self.layout.vars or any(v is not None for v in self.params.get(name) or [])
 
     def get(self, name, default):
         """The attribute over all frames (particles x components); the default if the emitter has none."""
         v = self.layout.vars.get(name)
         if v is None:
-            return np.tile(np.asarray(default, np.float32), (self.total, 1))
+            return self._param(name, default)
         _, f0, i0, nf, ni = v
         rows = [f[0][f0:f0 + nf] if nf else f[1][i0:i0 + ni] for f in self.frames]
         return np.concatenate(rows, axis=1).T
 
+    def _param(self, name, default):
+        default = np.asarray(default, np.float32).ravel()
+        values = self.params.get(name) or []
+        if not any(v is not None for v in values):
+            return np.tile(default, (self.total, 1))
+        width = len(next(v for v in values if v is not None))
+        per_frame = np.array([np.resize(np.asarray(v, np.float32), width) if v is not None else np.resize(default, width)
+                              for v in values], np.float32)
+        return per_frame[np.minimum(self.frame, len(per_frame) - 1)]
+
+
+def emitter_track(emitter, frames, params):
+    """What an emitter-mode renderer draws (SourceMode Emitter): one instance per frame the emitter is alive
+    (active, or inactive with particles left), every value from the emitter's parameters."""
+    states = params.get(emitter.name + ".ExecutionState") or []
+    rows = []
+    for i, f in enumerate(frames):
+        state = states[i] if i < len(states) else None
+        state = int(state[0]) if state is not None else None
+        alive = state is None or state == 0 or (state == 1 and f[0].shape[1] > 0)
+        rows.append((np.zeros((0, int(alive)), np.float32), np.zeros((0, int(alive)), np.int32)))
+    track = Track(emitter, rows, params)
+    track.layout = _NO_PARTICLES
+    return track
+
+
+class _NoParticles:
+    vars = {}
+
+
+_NO_PARTICLES = _NoParticles()
+
+
+def host(renderer, binding):
+    """The emitter, system or user variable a renderer binding reads instead of a particle attribute
+    (UE: bIsCachedParticleValue off; the renderer then uses it for every particle): its name, "" when it
+    exists nowhere (UE's default value then), None for a particle binding."""
+    b = renderer.get(binding)
+    if not isinstance(b, dict) or b.get("bIsCachedParticleValue", True):
+        return None
+    if not b.get("bBindingExistsOnSource"):
+        return ""
+    return str((b.get("ParamMapVariable") or {}).get("Name") or "")
+
+
+def hosts(renderer, emitter):
+    """Every variable a renderer's bindings read from the emitter, system or user parameters."""
+    names = {host(renderer, k) for k in renderer if k.endswith("Binding")}
+    return {emitter.name + n[len("Emitter"):] if n.startswith("Emitter.") else n for n in names if n}
+
 
 def bound(renderer, binding, default):
-    """The particle attribute a renderer reads for a binding: its own choice, else the usual one."""
-    name = ((renderer.get(binding) or {}).get("ParamMapVariable") or {}).get("Name") or ""
-    return name[len("Particles."):] if name.startswith("Particles.") else default
+    """The attribute a renderer reads for a binding: its own choice, else the usual one. A binding to an
+    emitter, system or user variable gives that variable's name ("" when it has none: the default)."""
+    name = host(renderer, binding)
+    if name is not None:
+        return name
+    b = renderer.get(binding) or {}
+    name = (b.get("ParamMapVariable") or {}).get("Name") or ""
+    if name.startswith("Particles."):
+        return name[len("Particles."):]
+    return str(b.get("DataSetName") or "") or default
 
 
 def _ribbon_runs(frame, ribbon, order, position):
