@@ -321,6 +321,7 @@ CUSTOM_HASHES = {
     "1b33d4b8": "custom_array_sample",      # Texture2DArraySample(Tex, TexSampler, UV)
     "a57e06f4": "custom_identity",          # Vector
     "7b8cb983": "custom_identity",          # Scalar
+    "cf37314a": "custom_identity",          # MakePrecise(InValue): a precision hint (MF_MakePrecise)
     "1e3af51b": "custom_select3",           # Select == 1 ? A : Select == 2 ? B : C
     "85321e46": "custom_select_eq4",        # if Select == 1 A, == 2 B, == 3 C, else D (LEGO face atlas channels)
     "3772371b": "custom_cp_description",    # CommonPartsIdToDescription: LEGO common part index -> stud size
