@@ -74,13 +74,22 @@ public static partial class Fork
     public const int BlenderPort = 40010;
 
     /// <summary>FORTNITEPORTING_MP_QUIET=1 (Debug test instances): the window opens minimized and never takes the focus,
-    /// so a test run doesn't interrupt whatever is in front.</summary>
+    /// so a test run doesn't interrupt whatever is in front. =2 (nightly bench): off screen and out of the taskbar.</summary>
     public static void Quiet(Avalonia.Controls.Window window)
     {
 #if DEBUG
-        if (Environment.GetEnvironmentVariable("FORTNITEPORTING_MP_QUIET") != "1") return;
+        var quiet = Environment.GetEnvironmentVariable("FORTNITEPORTING_MP_QUIET");
+        if (quiet != "1" && quiet != "2") return;
         window.ShowActivated = false;
-        window.WindowState = Avalonia.Controls.WindowState.Minimized;
+        if (quiet == "1")
+        {
+            window.WindowState = Avalonia.Controls.WindowState.Minimized;
+            return;
+        }
+        window.ShowInTaskbar = false;
+        window.WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.Manual;
+        window.Position = new Avalonia.PixelPoint(-32000, -32000);
+        window.Opened += (_, _) => window.Position = new Avalonia.PixelPoint(-32000, -32000);
 #endif
     }
 
