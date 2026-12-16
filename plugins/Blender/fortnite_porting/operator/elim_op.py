@@ -57,7 +57,7 @@ class FPMP_OT_UpdateElimination(bpy.types.Operator):
 
 
 class FPMP_OT_RemoveElimination(bpy.types.Operator):
-    """Take the elimination off its character (its empties, light and particles; the parts keep their look)"""
+    """Take the elimination off its character (its empties and particles; the parts keep their look)"""
     bl_idname = "fpmp.remove_elimination"
     bl_label = "Remove Elimination"
     bl_options = {'REGISTER', 'UNDO'}

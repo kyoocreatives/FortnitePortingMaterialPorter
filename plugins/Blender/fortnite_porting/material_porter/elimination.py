@@ -10,8 +10,8 @@ Here: two sphere empties, "Elim Origin" (FX_Chest, holding the keyframable "Elim
 drone's BeamOrigin: User.PointPosition and the drone system's place). Each part of the character gets mp_elim_t (seconds
 into the effect, driven by the progress), which its exact materials read (an object attribute: one material serves
 several characters at their own times), and an "MP Elimination" Geometry Nodes modifier doing the swap. Everything else
-is the game's: both systems exported by the app, their CPU emitters replayed. Their GPU emitters (Heavy_Cubes, the
-digitize cubes, and Remnants) have no script the replay can run yet: they stay hidden.
+is the game's: both systems exported by the app and replayed, their GPU emitters (Heavy_Cubes, the digitize cubes,
+and Remnants) from their compiled shaders.
 """
 import json
 import urllib.parse
@@ -37,8 +37,6 @@ DISSOLVE = 0.9872   # s: TransitionParam's last key (its tangents' unit)
 SPAN, END = DISSOLVE, 1.0
 # TransitionParam (GCN_RezOut CurveFloat_4): cubic 1 -> 0, tangents per second
 TANGENTS = (-3.2453454, -0.30705312)
-LIGHT_COLOR = (0.191202, 0.590619, 0.603827)    # Teleportation Light Color 79CACC (linear)
-LIGHT_W = 120.0     # W at the curve's top (the game's 60, unitless and without inverse-square falloff)
 # CharacterDeRezShader's opacity: visible while SphereMask(z, 0, 180 cm) stays above lerp(0, 1.5, 1 - percentage)
 # by about EDGE (measured on its Blender build: d50 keeps 80 %, d25 25 %, d0 3 % of a body)
 EDGE, LEADING, DIST = 0.42, 1.5, 180.0
@@ -391,8 +389,8 @@ def _ue_point(p, scale):
 
 
 def setup_system(origin, rig, root, start, report):
-    """The game's system on the character at the swap, User.PointPosition at the target. Its GPU emitters (cubes,
-    remnants) hidden: no script to replay them yet."""
+    """The game's system on the character at the swap, User.PointPosition at the target. Its GPU emitters (Heavy_Cubes:
+    the body breaking into cubes, Remnants) run their compiled shaders, the skeletal mesh read from the armature."""
     from . import effect_replay
     target = _target(origin)
     effect_replay.attach(root, rig)
@@ -403,10 +401,6 @@ def setup_system(origin, rig, root, start, report):
     scale = float(root.get("mp_effect_scale", 0.01))
     if target is not None:
         root["User.PointPosition"] = _ue_point(target.matrix_world.translation, scale)
-    for emitter in root.children:
-        if emitter.get("mp_effect") == "Emitter (GPU)":
-            for o in [emitter] + list(emitter.children_recursive):
-                o.hide_render = o.hide_viewport = True
     _stand_in_sockets(root, rig)
     for line in effect_replay.play(root):
         report(line)
@@ -556,22 +550,9 @@ def add(context, rig, frame=None, game_particles=True, report=print, settings=No
                 _link(col, o)
     if drone is not None:
         setup_drone(origin, target, rig, drone, frame + round(GLOW * fps), report)
-    # the teleportation light (colour 79CACC, LightIntensity curve over the dissolve)
-    light = next((o for o in bpy.data.objects if o.get(KEY_ROLE) == "light" and o.get(KEY) == origin.name), None)
-    if light is None:
-        data = bpy.data.lights.new("Elim Light", 'POINT')
-        data.color = LIGHT_COLOR
-        data.shadow_soft_size = 0.2
-        data.use_shadow = False
-        light = bpy.data.objects.new("Elim Light", data)
-        light[KEY], light[KEY_ROLE] = origin.name, "light"
-        light.parent = origin
-        # Teleportation Light Offset: Z +100 cm over the pawn's root; the origin stands at the chest
-        light.location = (0.0, 0.0, 1.0 - (origin.location.z - rig.matrix_world.translation.z))
-        _link(col, light)
-    # rises to 0.957 by 0.3 s into the dissolve, holds to 0.65 s, back to 0 at 1 s (CurveFloat_7, linearised)
-    x = "(p*%g-%g)" % (LENGTH, GLOW)
-    _drive(light.data, "energy", origin, "%g*max(0,min(min(%s/0.3,1),(1-%s)/0.35))" % (LIGHT_W * 0.957, x, x))
+    # no light of its own (the user's lighting stays in charge); an older setup's is dropped
+    for o in [o for o in bpy.data.objects if o.get(KEY_ROLE) == "light" and o.get(KEY) == origin.name]:
+        bpy.data.objects.remove(o, do_unlink=True)
     return origin
 
 
