@@ -40,6 +40,7 @@ def _set(modifier, tree, name, value):
     getattr(modifier.properties.inputs, identifier).value = value
 
 
+AFTER = []              # callables(root) run once a play has made its pieces (an effect's owner re-applies its own setup)
 DRAW_STEP = 0.03        # m: under Cycles each renderer is drawn this much nearer than the one before
 
 
@@ -461,3 +462,5 @@ def play(root):
     left = ["%s (%s)" % s for s in system.skipped]
     if left:
         yield "%s: %s: %s" % (root.name, "not played, their pieces hidden" if worn else "left as pieces", ", ".join(left))
+    for after in AFTER:
+        after(root)

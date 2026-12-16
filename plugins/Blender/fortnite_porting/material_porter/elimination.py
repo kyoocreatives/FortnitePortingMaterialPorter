@@ -6,14 +6,15 @@ cue's TransitionParam curve (1 -> 0 in 0.99 s) and eats the body from the head d
 (spawned on FX_Chest) throws digitize cubes that the suction pulls to User.PointPosition, and the teleportation drone
 (BP_TeleportationDrone) plays NS_Drone_Teleport_Out_Athena from its BeamOrigin.
 
-Here: two sphere empties, "Elim Origin" (FX_Chest, holding the keyframable "Elim Progress") and "Elim Target" (the
-drone's BeamOrigin: User.PointPosition and the drone system's place). Each part of the character gets mp_elim_t (seconds
-into the effect, driven by the progress), which its exact materials read (an object attribute: one material serves
-several characters at their own times), and an "MP Elimination" Geometry Nodes modifier doing the swap. Everything else
-is the game's: both systems exported by the app and replayed, their GPU emitters (Heavy_Cubes, the digitize cubes,
-and Remnants) from their compiled shaders.
+Here: two sphere empties, "Elim Origin" (FX_Chest, holding "Elim Progress", 0 to 1, which plays all of it: no
+keyframes are set, the user times it) and "Elim Target" (the drone's BeamOrigin: User.PointPosition and the drone
+system's place). Each part of the character gets mp_elim_t (seconds into the effect, driven by the progress), which its
+exact materials read, and an "MP Elimination" Geometry Nodes modifier doing the swap. The derez front is aimed at the
+target (DissolveAxis), the systems are the game's, replayed once and shown at the progress's time; the flat square
+sprites are hidden and the cubes (Heavy_Cubes, from its compiled shader) get size, spread and pull-to-target controls.
 """
 import json
+import math
 import urllib.parse
 import urllib.request
 
@@ -42,6 +43,20 @@ TANGENTS = (-3.2453454, -0.30705312)
 EDGE, LEADING, DIST = 0.42, 1.5, 180.0
 TIMING = "MP Elimination Timing"
 SWAP = "MP Elimination"
+# flat square sprites (suction squares, square lines, remnants, the drone's squares): the cubes are Heavy_Cubes' meshes
+HIDDEN_EMITTERS = {"effect": ("Sprite_Suction", "SquareLines", "Remnants"), "drone": ("Squares",)}
+CUBES = "Heavy_Cubes"
+CUBE_GROUP = "MP Elimination Cubes"
+CUBE_VERSION = 2
+SHIFT = "mp_elim_shift"   # on the cubes' points: frames each particle's life is moved by (born at the dissolve front)
+RADIAL = "mp_elim_radial"  # on CharacterDeRezShader's group: its mask measured from Elim Origin (a sphere growing from it)
+# the cubes' controls, on the origin: (default, min, max, description); density is the emitter's own (Effect Controls)
+CONTROLS = {
+    "Cube Size": (1.0, 0.05, 5.0, "The cubes' size, times this"),
+    "Cube Spread": (0.5, 0.0, 2.0, "How far the cubes drift apart as they age: 1 as the game's, 0 they gather at the chest"),
+    "Pull to Target": (0.8, 0.0, 1.0, "How far the cubes travel to Elim Target over their life: 0 none, 1 all the way"),
+}
+AIM = "mp_elim_aim"     # on the origin: the derez front's axis toward the target (JSON, UE units), for the UE bridge
 
 
 def transition(u):
@@ -98,7 +113,7 @@ def _bounds(objs):
 
 # ------------------------------------------------------------------ drivers
 
-def _drive(owner, path, origin, expr, index=-1):
+def _drive(owner, path, origin, expr, index=-1, prop=PROGRESS):
     fc = owner.driver_add(path, index) if index >= 0 else owner.driver_add(path)
     d = fc.driver
     d.type = 'SCRIPTED'
@@ -109,7 +124,7 @@ def _drive(owner, path, origin, expr, index=-1):
     v.type = 'SINGLE_PROP'
     v.targets[0].id_type = 'OBJECT'
     v.targets[0].id = origin
-    v.targets[0].data_path = '["%s"]' % PROGRESS
+    v.targets[0].data_path = '["%s"]' % prop
     d.expression = expr
     return fc
 
@@ -396,14 +411,11 @@ def setup_system(origin, rig, root, start, report):
     effect_replay.attach(root, rig)
     root.location = rig.matrix_world.inverted() @ origin.matrix_world.translation
     root[KEY], root[KEY_ROLE] = origin.name, "effect"
-    root["Start Frame"] = int(start)
-    root["Loop"] = False
     scale = float(root.get("mp_effect_scale", 0.01))
     if target is not None:
         root["User.PointPosition"] = _ue_point(target.matrix_world.translation, scale)
     _stand_in_sockets(root, rig)
-    for line in effect_replay.play(root):
-        report(line)
+    _play(root, report)
 
 
 # the FX sockets the cue's systems read, for skeletons without them (older bodies): the bone each stands on
@@ -437,6 +449,240 @@ def _stand_in_sockets(root, rig):
     text.write("\n".join(packed[i:i + 4000] for i in range(0, len(packed), 4000)))
 
 
+def cube_group():
+    """Geometry Nodes on the cubes' points (before they are drawn): their spread around the chest eased in with
+    age, pulled to the target over their life, their size scaled."""
+    g = bpy.data.node_groups.get(CUBE_GROUP)
+    if g is not None and g.get("mp_version") == CUBE_VERSION:
+        return g
+    if g is None:
+        g = bpy.data.node_groups.new(CUBE_GROUP, "GeometryNodeTree")
+    g.nodes.clear()
+    g.interface.clear()
+    g["mp_version"] = CUBE_VERSION
+    g.is_modifier = True
+    face = g.interface
+    face.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
+    face.new_socket("Origin", in_out='INPUT', socket_type='NodeSocketObject')
+    face.new_socket("Target", in_out='INPUT', socket_type='NodeSocketObject')
+    for name, (default, lo, hi, text) in CONTROLS.items():
+        sock = face.new_socket(name, in_out='INPUT', socket_type='NodeSocketFloat')
+        sock.default_value, sock.min_value, sock.max_value, sock.description = default, lo, hi, text
+    face.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    n, links = g.nodes, g.links
+    gi, go = n.new("NodeGroupInput"), n.new("NodeGroupOutput")
+
+    def vmath(op, a, b=None):
+        node = n.new("ShaderNodeVectorMath")
+        node.operation = op
+        links.new(a, node.inputs[0])
+        if b is not None:
+            links.new(b, node.inputs[1 if op != 'SCALE' else 3])
+        return node.outputs[0]
+
+    def fmath(op, a, b):
+        node = n.new("ShaderNodeMath")
+        node.operation = op
+        for sock, v in zip(node.inputs, (a, b)):
+            if hasattr(v, "is_linked"):
+                links.new(v, sock)
+            else:
+                sock.default_value = v
+        return node.outputs[0]
+
+    def where(name):
+        info = n.new("GeometryNodeObjectInfo")
+        info.transform_space = 'RELATIVE'
+        links.new(gi.outputs[name], info.inputs["Object"])
+        return info.outputs["Location"]
+
+    def attr(name, kind):
+        a = n.new("GeometryNodeInputNamedAttribute")
+        a.data_type = kind
+        a.inputs["Name"].default_value = name
+        return a.outputs[0]
+
+    # each cube born when the dissolve front reaches it (mp_elim_shift, frames: after_play), its whole life moved
+    shifted = n.new("GeometryNodeStoreNamedAttribute")
+    shifted.data_type, shifted.domain = 'INT', 'POINT'
+    shifted.inputs["Name"].default_value = "mp_frame"
+    links.new(gi.outputs["Geometry"], shifted.inputs["Geometry"])
+    add = n.new("FunctionNodeIntegerMath")
+    add.operation = 'ADD'
+    links.new(attr("mp_frame", 'INT'), add.inputs[0])
+    links.new(attr(SHIFT, 'INT'), add.inputs[1])
+    links.new(add.outputs[0], shifted.inputs["Value"])
+    pos = n.new("GeometryNodeInputPosition").outputs[0]
+    chest, target = where("Origin"), where("Target")
+    age = fmath('MINIMUM', fmath('MAXIMUM', attr("mp_age", 'FLOAT'), 0.0), 1.0)
+    ease = fmath('SUBTRACT', 1.0, fmath('POWER', fmath('SUBTRACT', 1.0, age), 2.0))      # quick, then settling
+    spread = fmath('ADD', 1.0, fmath('MULTIPLY', fmath('SUBTRACT', gi.outputs["Cube Spread"], 1.0), ease))
+    out = vmath('ADD', chest, vmath('SCALE', vmath('SUBTRACT', pos, chest), spread))
+    mix = n.new("ShaderNodeMix")
+    mix.data_type = 'VECTOR'
+    links.new(fmath('MULTIPLY', gi.outputs["Pull to Target"], ease), mix.inputs[0])
+    links.new(out, mix.inputs[4])
+    links.new(target, mix.inputs[5])
+    setp = n.new("GeometryNodeSetPosition")
+    links.new(shifted.outputs[0], setp.inputs["Geometry"])
+    links.new(mix.outputs[1], setp.inputs["Position"])
+    last = setp.outputs[0]
+    for name in ("mp_scale", "mp_size"):
+        store = n.new("GeometryNodeStoreNamedAttribute")
+        store.data_type, store.domain = 'FLOAT_VECTOR', 'POINT'
+        store.inputs["Name"].default_value = name
+        links.new(last, store.inputs["Geometry"])
+        links.new(vmath('SCALE', attr(name, 'FLOAT_VECTOR'), gi.outputs["Cube Size"]), store.inputs["Value"])
+        last = store.outputs[0]
+    links.new(last, go.inputs["Geometry"])
+    return g
+
+
+def _cube_controls(obj, origin):
+    """The cube group before the cubes are drawn, its inputs driven by the origin's controls."""
+    mod = obj.modifiers.get(CUBE_GROUP) or obj.modifiers.new(CUBE_GROUP, 'NODES')
+    mod.node_group = cube_group()
+    obj.modifiers.move(obj.modifiers.find(CUBE_GROUP), 0)
+    _mod_set(mod, "Origin", origin)
+    _mod_set(mod, "Target", _target(origin))
+    for name in CONTROLS:
+        _drive(_mod_input(mod, name), "value", origin, "p", prop=name)
+
+
+def _body(origin):
+    """(Elim Origin in the body's reference-pose space, UE cm; the farthest vertex from it, cm; the part whose space
+    that is), or None. CharacterDeRezShader reads PreSkinnedPosition: (x, -y, z) x 100 of the mesh's own coordinates."""
+    import numpy as np
+    rig = bpy.data.objects.get(str(origin.get(KEY) or ""))
+    objs = parts(rig) if rig is not None else []
+    if not objs:
+        return None
+    first = objs[0]
+    o = first.matrix_world.inverted() @ origin.matrix_world.translation
+    centre = np.array((o.x, -o.y, o.z)) * 100.0
+    far = 1.0
+    for ob in objs:
+        co = np.empty(len(ob.data.vertices) * 3, np.float32)
+        ob.data.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3) * np.array((100.0, -100.0, 100.0))
+        if len(co):
+            far = max(far, float(np.sqrt(((co - centre) ** 2).sum(1)).max()))
+    return centre, far, first
+
+
+def _front_time(m):
+    """Seconds after the swap the derez front takes to reach a point whose mask is m (0 at the origin, 1 the
+    farthest vertex): the point goes once lerp(0, LEADING, 1 - percentage) passes it by EDGE."""
+    for k in range(201):
+        u = k / 200.0
+        if LEADING * (1.0 - min(max(transition(u), 0.0), 1.0)) - m >= EDGE:
+            return u * SPAN
+    return SPAN
+
+
+def _birth_at_front(obj, origin, fps):
+    """Each cube's life moved so it is born when the front (growing from Elim Origin) reaches where it starts."""
+    import numpy as np
+    body = _body(origin)
+    me = obj.data
+    # a particle is known by its MaterialRandom (constant over its life; GPU particles keep no ID here)
+    if body is None or "mp_frame" not in me.attributes or "mp_random" not in me.attributes or not len(me.vertices):
+        return
+    centre, far, first = body
+    n = len(me.vertices)
+    frame = np.empty(n, np.int32)
+    me.attributes["mp_frame"].data.foreach_get("value", frame)
+    pid = np.empty(n, np.float32)
+    me.attributes["mp_random"].data.foreach_get("value", pid)
+    co = np.empty(n * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    world = np.c_[co.reshape(-1, 3), np.ones(n)] @ np.array(obj.matrix_world).T
+    local = world @ np.array(first.matrix_world.inverted()).T
+    pos = local[:, :3] * np.array((100.0, -100.0, 100.0))
+    shift = np.zeros(n, np.int32)
+    order = np.lexsort((frame, pid))
+    ids, starts = np.unique(pid[order], return_index=True)
+    bounds = list(starts) + [n]
+    for k in range(len(ids)):
+        rows = order[bounds[k]:bounds[k + 1]]
+        born = rows[0]                      # its first frame
+        m = min(float(np.sqrt(((pos[born] - centre) ** 2).sum())) / far, 1.0)
+        shift[rows] = int(round(_front_time(m) * fps)) - int(frame[born])
+    attr = me.attributes.get(SHIFT) or me.attributes.new(SHIFT, 'INT', 'POINT')
+    attr.data.foreach_set("value", shift)
+    me.update()
+
+
+def _radial_group(group):
+    """CharacterDeRezShader's mask, 1 - |dot(P, DissolveAxis)| / dist, measured from a point instead: the dot
+    becomes dist - |P| (P = PreSkinned + PivotPostionOffset, the pivot at -origin), so the body goes from Elim Origin
+    out. Blender only: UE's material keeps the axis (aimed at the target)."""
+    if group is None or group.get(RADIAL):
+        return
+    dot = next((nd for nd in group.nodes if nd.bl_idname == "ShaderNodeVectorMath" and nd.operation == 'DOT_PRODUCT'
+                and any(l.from_socket.name == "DissolveAxis" for i in nd.inputs for l in i.links)), None)
+    gi = next((nd for nd in group.nodes if nd.bl_idname == "NodeGroupInput"), None)
+    if dot is None or gi is None or "dist" not in gi.outputs:
+        return
+    source = next((l.from_socket for l in dot.inputs[0].links), None)
+    users = [l.to_socket for l in dot.outputs["Value"].links]
+    if source is None or not users:
+        return
+    length = group.nodes.new("ShaderNodeVectorMath")
+    length.operation = 'LENGTH'
+    length.label = "distance from Elim Origin"
+    length.location = dot.location + Vector((0, -160))
+    group.links.new(source, length.inputs[0])
+    sub = group.nodes.new("ShaderNodeMath")
+    sub.operation = 'SUBTRACT'
+    sub.label = "dist - distance (elimination: from the origin out)"
+    sub.location = dot.location + Vector((180, -160))
+    group.links.new(gi.outputs["dist"], sub.inputs[0])
+    group.links.new(length.outputs["Value"], sub.inputs[1])
+    for to in users:
+        group.links.new(sub.outputs[0], to)
+    group[RADIAL] = 1
+
+
+def aim(origin):
+    """CharacterDeRezShader's front. Blender: a sphere growing from Elim Origin (_radial_group), pivot at -origin,
+    dist the farthest vertex. UE (the bridge sends `mp_elim_aim`): the game's 1D mask, SphereMask(dot(PreSkinned +
+    pivot, DissolveAxis), 0, dist), its axis toward the target and spanning the body, the side facing it first."""
+    import numpy as np
+    rig = bpy.data.objects.get(str(origin.get(KEY) or ""))
+    target = _target(origin)
+    objs = parts(rig) if rig is not None else []
+    body = _body(origin)
+    if target is None or not objs or body is None:
+        return
+    centre, far, first = body
+    lo, hi = _bounds(objs)
+    d = target.matrix_world.translation - (lo + hi) / 2
+    if d.length < 1e-6:
+        d = Vector((0.0, 0.0, 1.0))
+    local = (first.matrix_world.inverted().to_3x3() @ d).normalized()
+    axis = np.array((local.x, -local.y, local.z))
+    proj = []
+    for o in objs:
+        co = np.empty(len(o.data.vertices) * 3, np.float32)
+        o.data.vertices.foreach_get("co", co)
+        proj.append(co.reshape(-1, 3) * np.array((100.0, -100.0, 100.0)) @ axis)
+    proj = np.concatenate(proj)
+    low, high = float(proj.min()), float(proj.max())
+    origin[AIM] = json.dumps({"axis": [float(v) for v in axis] + [0.0], "pivot": [float(v) for v in -low * axis] + [0.0],
+                              "dist": max(high - low, 1.0)})
+    values = {"DissolveAxis": [0.0, 0.0, 1.0, 0.0], "PivotPostionOffset": [float(v) for v in -centre] + [0.0], "dist": far}
+    for mat in [m for m in bpy.data.materials if m.get(KEY) == "derez"]:
+        root = _root(mat)
+        if root is None:
+            continue
+        _radial_group(root.node_tree)
+        for sock in root.inputs:
+            if sock.name in values:
+                v = values[sock.name]
+                sock.default_value = v[:len(sock.default_value)] if isinstance(v, list) else v
+
+
 # ------------------------------------------------------------------ the whole effect
 
 def setup_drone(origin, target, rig, root, start, report):
@@ -447,10 +693,64 @@ def setup_drone(origin, target, rig, root, start, report):
     root.location = rig.matrix_world.inverted() @ target.matrix_world.translation
     root[KEY], root[KEY_ROLE] = origin.name, "drone"
     _stand_in_sockets(root, rig)
-    root["Start Frame"] = int(start)
+    _play(root, report)
+
+
+def _play(root, report):
+    """Replay a system over the effect's length from the scene's first frame; Elim Progress then picks its frame."""
+    from . import effect_replay, effects
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    for node in root.children:
+        if node.get(effects.KEY_EMITTER) in HIDDEN_EMITTERS.get(root.get(KEY_ROLE), ()):
+            node["fpmp_fx_density"] = 0.0      # the property's value without its update (no second replay)
+    root["Start Frame"] = scene.frame_start
     root["Loop"] = False
-    for line in effect_replay.play(root):
-        report(line)
+    end = scene.frame_end
+    scene.frame_end = max(end, scene.frame_start + int(math.ceil((LENGTH - GLOW) * fps)) + 1)
+    try:
+        for line in effect_replay.play(root):
+            report(line)
+    finally:
+        scene.frame_end = end
+
+
+def after_play(root):
+    """effect_replay's hook, after every play of one of its systems (Effect Controls replay them too): each piece's
+    frame follows Elim Progress, the square sprites stay hidden, the cubes get their controls."""
+    from . import effects
+    from .effect_replay import stand
+    origin = bpy.data.objects.get(str(root.get(KEY) or ""))
+    role = root.get(KEY_ROLE)
+    if origin is None or origin.get(KEY_ROLE) != "origin" or role not in ("effect", "drone"):
+        return
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    pieces = {}
+    for node in root.children:
+        for piece in node.children:
+            pieces[piece.name] = node.get(effects.KEY_EMITTER)
+    for obj in list(bpy.data.objects):
+        mod = obj.modifiers.get("Particles") if obj.get(stand.KEY_ROOT) == root else None
+        if mod is None or mod.node_group is None:
+            continue
+        emitter = next((e for name, e in pieces.items() if obj.name.startswith(name + " particles")), None)
+        if emitter in HIDDEN_EMITTERS.get(role, ()):
+            obj.hide_render = obj.hide_viewport = True
+            continue
+        _mod_set(mod, "Loop", False)
+        # the replay frame = seconds since the swap at the progress, whatever the scene frame
+        _drive(_mod_input(mod, "Start Frame"), "value", origin, "frame-(p*%g-%g)*%g" % (LENGTH, GLOW, fps))
+        if emitter == CUBES:
+            _birth_at_front(obj, origin, fps)
+            _cube_controls(obj, origin)
+
+
+def cube_emitter(origin):
+    """The Heavy_Cubes emitter's empty (its Density is the cubes' spawn count, the game's own)."""
+    from . import effects
+    return next((n for o in bpy.data.objects if o.get(KEY_ROLE) == "effect" and o.get(KEY) == origin.name
+                 for n in o.children if n.get(effects.KEY_EMITTER) == CUBES), None)
 
 
 def _target(origin):
@@ -504,18 +804,11 @@ def add(context, rig, frame=None, game_particles=True, report=print, settings=No
         target.location = origin.location + Vector((-0.9, 0.0, 0.45))
         target[KEY], target[KEY_ROLE] = origin.name, "target"
         _link(col, target)
-    # progress: game timing from the frame on
-    origin.animation_data_clear()
-    origin.keyframe_insert('["%s"]' % PROGRESS, frame=frame)
-    origin[PROGRESS] = 1.0
-    end = frame + round(LENGTH * fps)
-    origin.keyframe_insert('["%s"]' % PROGRESS, frame=end)
-    origin[PROGRESS] = 0.0
-    for fc in _fcurves(origin):
-        for kp in fc.keyframe_points:
-            kp.interpolation = 'LINEAR'
-    if scene.frame_end < end:
-        scene.frame_end = end
+    # Elim Progress drives everything; no keyframes (the user times it)
+    for name, (default, lo, hi, text) in CONTROLS.items():
+        if name not in origin:
+            origin[name] = default
+        origin.id_properties_ui(name).update(min=lo, max=hi, soft_min=lo, soft_max=hi, description=text)
     # the parts: time, swap, materials
     derez = derez_material(objs[0], report)
     swap = swap_group()
@@ -550,6 +843,7 @@ def add(context, rig, frame=None, game_particles=True, report=print, settings=No
                 _link(col, o)
     if drone is not None:
         setup_drone(origin, target, rig, drone, frame + round(GLOW * fps), report)
+    aim(origin)
     # no light of its own (the user's lighting stays in charge); an older setup's is dropped
     for o in [o for o in bpy.data.objects if o.get(KEY_ROLE) == "light" and o.get(KEY) == origin.name]:
         bpy.data.objects.remove(o, do_unlink=True)
@@ -583,6 +877,7 @@ def update(context, origin, report=print):
             setup_system(origin, rig, root, start, report)
         elif (target := _target(origin)) is not None:
             setup_drone(origin, target, rig, root, start, report)
+    aim(origin)
 
 
 def remove(origin):
@@ -605,3 +900,12 @@ def remove(origin):
             if k in o:
                 del o[k]
     bpy.data.objects.remove(origin, do_unlink=True)
+
+
+def _hook():
+    """after_play on effect_replay's hook list, once (a reload replaces the old one)."""
+    from .effect_replay.play import AFTER
+    AFTER[:] = [f for f in AFTER if getattr(f, "__qualname__", "") != "after_play"] + [after_play]
+
+
+_hook()

@@ -5,9 +5,9 @@ from ..material_porter import elimination
 
 
 class FPMP_OT_AddElimination(bpy.types.Operator):
-    """The game's elimination on the active character from the current frame: the skin glows into the hologram, swaps
-    to the game's dissolve material and is eaten from the head down while the game's particles fly to "Elim Target" (the drone).
-    Keyframe "Elim Progress" on "Elim Origin" to retime it"""
+    """The game's elimination on the active character: the skin glows into the hologram, swaps to the game's dissolve
+    material, is eaten from the side facing "Elim Target" and breaks into the game's cubes, which fly to it.
+    "Elim Progress" (0 to 1) plays all of it: keyframe it to time it"""
     bl_idname = "fpmp.add_elimination"
     bl_label = "Add Elimination Effect"
     bl_options = {'REGISTER', 'UNDO'}
@@ -37,12 +37,12 @@ class FPMP_OT_AddElimination(bpy.types.Operator):
         bpy.ops.object.select_all(action='DESELECT')
         origin.select_set(True)
         context.view_layer.objects.active = origin
-        self.report({'INFO'}, "Elimination added: play from frame %d (Elim Progress on %s)" % (context.scene.frame_current, origin.name))
+        self.report({'INFO'}, "Elimination added: Elim Progress on %s plays it (keyframe it to time it)" % origin.name)
         return {'FINISHED'}
 
 
 class FPMP_OT_UpdateElimination(bpy.types.Operator):
-    """Replay the game particles after moving Elim Origin or Elim Target"""
+    """Replay the game particles and aim the dissolve after moving Elim Origin or Elim Target"""
     bl_idname = "fpmp.update_elimination"
     bl_label = "Update Particles"
     bl_options = {'REGISTER', 'UNDO'}
@@ -93,6 +93,13 @@ class FPMP_PT_Elimination(bpy.types.Panel):
             col.operator(FPMP_OT_AddElimination.bl_idname, icon='GHOST_ENABLED')
             return
         col.prop(origin, '["%s"]' % elimination.PROGRESS, text="Progress")
+        col.separator()
+        for name in elimination.CONTROLS:
+            if name in origin:
+                col.prop(origin, '["%s"]' % name, text=name)
+        cubes = elimination.cube_emitter(origin)
+        if cubes is not None:
+            col.prop(cubes, "fpmp_fx_density", text="Cube Density")
         target = elimination._target(origin)
         row = col.row(align=True)
         row.label(text="Origin: %s" % origin.name)
