@@ -1,5 +1,4 @@
 using CUE4Parse.GameTypes.FF7.Assets.Objects;
-using CUE4Parse.GameTypes.Tencent.GangstarMirageCity.Objects.Meshes;
 using CUE4Parse.UE4.Assets.Objects;
 using CUE4Parse.UE4.Assets.Readers;
 using CUE4Parse.UE4.Exceptions;
@@ -70,7 +69,7 @@ public class FStaticMeshLODResources
             MaxDeviation = Ar.Read<float>();
         }
 
-        if (Ar.Game is GAME_ThePathless or GAME_ARKSurvivalAscended) Ar.Position += 4;
+        if (Ar.Game is GAME_ThePathless or GAME_ARKSurvivalAscended or GAME_MonsterHunterOutlanders) Ar.Position += 4;
         if (Ar.Game == GAME_NeedForSpeedMobile)
         {
             Ar.SkipFixedArray(36);
@@ -99,7 +98,7 @@ public class FStaticMeshLODResources
 
         if (!stripDataFlags.IsAudioVisualDataStripped() && !bIsLODCookedOut)
         {
-            if (Ar.Game >= GAME_UE5_5 || Ar.Game == GAME_MetalGearSolidDelta) Ar.Position += 4; // bHasRayTracingGeometry
+            if (Ar.Game is >= GAME_UE5_5 or GAME_MetalGearSolidDelta or GAME_SilverPalace) Ar.Position += 4; // bHasRayTracingGeometry
 
             if (bInlined)
             {
@@ -159,15 +158,14 @@ public class FStaticMeshLODResources
                     Ar.Position += 2 * 4; // AdjacencyIndexBuffer
                 }
 
-                var rawDataHeaderSize = Ar.Game >= GAME_UE5_6 || HasRayTracingHeader(Ar) ? 6 * 4 : 0; // RawDataHeader = 6x uint32 // MP
+                var rawDataHeaderSize = Ar.Game is >= GAME_UE5_6 or GAME_SilverPalace || HasRayTracingHeader(Ar) ? 6 * sizeof(uint) : 0; // RawDataHeader = 6x uint32 // MP
                 Ar.Position += rawDataHeaderSize + Ar.Game switch
                 {
                     GAME_TheFinals or GAME_TheFinalsTencent or GAME_ArcRaiders => 12,
-                    GAME_ArenaBreakoutMobile or GAME_GangstarMirageCity => 44,
+                    GAME_ArenaBreakoutMobile or GAME_GangstarMirageCity or GAME_ArenaBreakoutInfinite => 44,
                     GAME_NeedForSpeedMobile => 32,
                     GAME_SuicideSquad => 29,
-                    GAME_ArenaBreakoutInfinite => 16,
-                    GAME_StarWarsJediSurvivor or GAME_DeltaForce => 4, // bDropNormals
+                    GAME_StarWarsJediSurvivor or GAME_DeltaForce or GAME_DeltaForceMobile => 4, // bDropNormals
                     GAME_FateTrigger => 5,
                     GAME_Splitgate2 or GAME_Empulse => 1,
                     _ => 0
@@ -317,7 +315,7 @@ public class FStaticMeshLODResources
     {
         var stripDataFlags = new FStripDataFlags(Ar);
 
-        PositionVertexBuffer = Ar.Game is GAME_GangstarMirageCity ? new FGangstarPositionVertexBuffer(Ar) : new FPositionVertexBuffer(Ar);
+        PositionVertexBuffer = new FPositionVertexBuffer(Ar);
         VertexBuffer = new FStaticMeshVertexBuffer(Ar);
         ColorVertexBuffer = new FColorVertexBuffer(Ar);
 
@@ -384,7 +382,7 @@ public class FStaticMeshLODResources
         if (Ar.Versions["StaticMesh.HasRayTracingGeometry"] && !stripDataFlags.IsClassDataStripped((byte) EClassDataStripFlag.CDSF_RayTracingResources))
         {
             var rayTracingStart = Ar.Position;
-            if (Ar.Game >= GAME_UE5_6)
+            if (Ar.Game is >= GAME_UE5_6 or GAME_SilverPalace)
                 Ar.Position += 6 * sizeof(uint); // RawDataHeader = 6x uint32
 
             Ar.SkipBulkArrayData(); // rayTracingGeometry

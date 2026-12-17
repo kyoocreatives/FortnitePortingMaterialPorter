@@ -640,6 +640,7 @@ public class FMaterialShaderMapContent : FShaderMapContent
         });
 
         MaterialCompilationOutput = new FMaterialCompilationOutput(Ar);
+        if (Ar.Game is GAME_SilverPalace) Ar.Position += 8;
         ShaderContentHash = new FSHAHash(Ar, Ar.Game >= GAME_UE5_8 ? 8 : FSHAHash.SIZE);
 
         if (Ar.Game >= GAME_UE5_5)
@@ -712,7 +713,7 @@ public class FMaterialCompilationOutput
     public FMaterialCompilationOutput(FMemoryImageArchive Ar)
     {
         UniformExpressionSet = new FUniformExpressionSet(Ar);
-        UserSceneTextureInputs = Ar.Game >= GAME_UE5_5 ? Ar.ReadArray(Ar.ReadFName) : [];
+        UserSceneTextureInputs = Ar.Game is >= GAME_UE5_5 or GAME_SilverPalace ? Ar.ReadArray(Ar.ReadFName) : [];
         UsedSceneTextures = Ar.Read<uint>();
         UsedPathTracingBufferTextures = Ar.Game >= GAME_UE5_3 ? Ar.Read<byte>() : (byte)0;
         if (Ar.Game >= GAME_UE5_3)
@@ -1254,7 +1255,7 @@ public class FRHIUniformBufferLayoutInitializer
             RenderTargetsOffset = Ar.Read<ushort>();
             StaticSlot = Ar.Read<byte>();
             BindingFlags = Ar.Read<EUniformBufferBindingFlags>();
-            if (Ar.Game >= GAME_UE5_5)
+            if (Ar.Game is >= GAME_UE5_5 or GAME_SilverPalace)
             {
                 Flags = Ar.Read<ERHIUniformBufferFlags>();
             }
@@ -1622,7 +1623,7 @@ public class FMaterialShaderMapId
         if (Ar.Game == GAME_TheFirstDescendant) Ar.Position += 4;
         CookedShaderMapIdHash = new FSHAHash(Ar, Ar.Game >= GAME_UE5_8 ? 8 : FSHAHash.SIZE);
 
-        if (!bIsLegacyPackage)
+        if (!bIsLegacyPackage && Ar.Game is not GAME_DeltaForceMobile)
         {
             LayoutParams = new FPlatformTypeLayoutParameters(Ar);
         }

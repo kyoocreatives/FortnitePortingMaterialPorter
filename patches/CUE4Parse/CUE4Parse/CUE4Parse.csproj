@@ -14,6 +14,7 @@
     <PackageReference Include="GenericReader" />
     <PackageReference Include="Infrablack.UE4Config" />
     <PackageReference Include="LZMA-SDK" />
+    <PackageReference Include="Microsoft.Bcl.Memory" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="OffiUtils" />
     <PackageReference Include="OodleSharp" />
@@ -34,6 +35,8 @@
     <EmbeddedResource Include="Resources\ACE7Key.bin" />
     <None Remove="Resources\PUBGNameHashMap.json" />
     <EmbeddedResource Include="Resources\PUBGNameHashMap.json" />
+    <None Remove="Resources\PUBGNewStateNameHashMap.json" />
+    <EmbeddedResource Include="Resources\PUBGNewStateNameHashMap.json" />
     <None Remove="Resources\BL4SoundTagsMap.json" />
     <EmbeddedResource Include="Resources\BL4SoundTagsMap.json" />
     <None Remove="Resources\ProSpiDecryptor.dll" />
@@ -48,6 +51,8 @@
     <BuildInParallel>false</BuildInParallel> <!-- we can't run 2 cmake build at same time -->
     <CMakeProject>../CUE4Parse-Natives/</CMakeProject>
     <CMakeBuildDir>$(CMakeProject)builddir</CMakeBuildDir>
+    <CMakeBuildTarget>CUE4Parse-Natives</CMakeBuildTarget>
+    <CMakeBuildTarget Condition="'$(OS)' == 'Windows_NT'">install</CMakeBuildTarget>
   </PropertyGroup>
 
   <Target Name="Build-Natives" BeforeTargets="BeforeBuild" AfterTargets="AfterBuild" Condition="'$(CUE4PARSE_SKIP_NATIVE)' != 'true' and '$(CUE4PARSE_SKIP_NATIVE)' != '1'">
@@ -56,7 +61,7 @@
       <Output TaskParameter="ConsoleOutput" PropertyName="OutputOfExec" />
       <Output TaskParameter="ExitCode" PropertyName="CMakeExitCode" />
     </Exec>
-    <Exec Condition=" '$(CMakeExitCode)' == '0' " Command="cmake --build . --config $(Configuration) --target install" ConsoleToMSBuild="true" WorkingDirectory="$(CMakeBuildDir)">
+    <Exec Condition=" '$(CMakeExitCode)' == '0' " Command="cmake --build . --config $(Configuration) --target $(CMakeBuildTarget)" ConsoleToMSBuild="true" WorkingDirectory="$(CMakeBuildDir)">
       <Output TaskParameter="ConsoleOutput" PropertyName="OutputOfExec" />
       <Output TaskParameter="ExitCode" PropertyName="CMakeExitCode" />
     </Exec>
