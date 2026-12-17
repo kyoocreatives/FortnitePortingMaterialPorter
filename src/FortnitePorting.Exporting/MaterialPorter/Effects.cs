@@ -67,20 +67,24 @@ public static class Effects
 
     /// <summary>
     /// A character part's idle effects with their sockets: IdleEffectNiagara, or since 44.10 the CosmeticPart.VFX.Idle entries of
-    /// CosmeticPartDataList's EffectParameters.
+    /// CosmeticPartDataList's EffectParameters, with their offset from the socket (null when none).
     /// </summary>
-    public static List<(FSoftObjectPath System, FName Socket)> PartIdle(UObject part)
+    public static List<(FSoftObjectPath System, FName Socket, FTransform? Offset)> PartIdle(UObject part)
     {
         var own = part.GetOrDefault<FSoftObjectPath>(PartEffect);
-        if (Named(own.AssetPathName)) return [(own, part.GetOrDefault<FName>(PartSocket))];
-        var found = new List<(FSoftObjectPath, FName)>();
+        if (Named(own.AssetPathName)) return [(own, part.GetOrDefault<FName>(PartSocket), null)];
+        var found = new List<(FSoftObjectPath, FName, FTransform?)>();
         foreach (var data in part.GetOrDefault("CosmeticPartDataList", Array.Empty<FInstancedStruct>()))
             foreach (var effect in data.NonConstStruct?.GetOrDefault("EffectParameters", Array.Empty<FStructFallback>()) ?? [])
             {
                 if (!effect.GetOrDefault<FGameplayTag>("Tag").TagName.Text.EndsWith(".VFX.Idle", StringComparison.OrdinalIgnoreCase)) continue;
                 var system = effect.GetOrDefault<FSoftObjectPath>("Effect");
                 if (!Named(system.AssetPathName)) continue;
-                found.Add((system, effect.GetOrDefault<FStructFallback?>("AttachmentParams")?.GetOrDefault<FName>("SocketName") ?? default));
+                // snapped to the socket, then moved by the offsets
+                var location = effect.GetOrDefault("LocationOffset", FVector.ZeroVector);
+                var rotation = effect.GetOrDefault("RotationOffset", FRotator.ZeroRotator);
+                FTransform? offset = location.IsNearlyZero() && rotation.Equals(FRotator.ZeroRotator) ? null : new FTransform(rotation, location, FVector.OneVector);
+                found.Add((system, effect.GetOrDefault<FStructFallback?>("AttachmentParams")?.GetOrDefault<FName>("SocketName") ?? default, offset));
             }
         return found;
     }

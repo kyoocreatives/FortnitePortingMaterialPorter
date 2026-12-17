@@ -170,9 +170,9 @@ public partial class ExportContext
     {
         try
         {
-            foreach (var (path, socket) in Effects.PartIdle(part))
+            foreach (var (path, socket, offset) in Effects.PartIdle(part))
                 if (Effects.Shown(Swapped(path)) is { } system)
-                    OwnEffect(mesh, system, "idle", Effects.Named(socket) ? socket.Text : null);
+                    OwnEffect(mesh, system, "idle", Effects.Named(socket) ? socket.Text : null, offset);
         }
         catch (Exception e)
         {
