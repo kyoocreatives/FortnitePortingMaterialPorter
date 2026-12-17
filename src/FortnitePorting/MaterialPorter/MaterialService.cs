@@ -10,7 +10,7 @@ using global::CUE4Parse_Conversion.Textures;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using FortnitePorting.CUE4Parse.Extensions;
-using FortnitePorting.Shared.Options;
+using FortnitePorting.CUE4Parse.Options;
 
 namespace FortnitePorting.MaterialPorter;
 

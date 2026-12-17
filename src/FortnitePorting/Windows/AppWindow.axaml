@@ -84,19 +84,29 @@
                                 <RowDefinition Height="{ext:Space 2}" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            
-                            <controls:ContentCard Grid.Row="0" Margin="{ext:Space 0, 0, 0, 2}"
-                                                  IsVisible="{Binding UpdateVersion, Converter={x:Static ObjectConverters.IsNotNull}}">
-                                <Grid ColumnDefinitions="* 8 Auto" Margin="{ext:Space 2, 1}">
-                                    <StackPanel Grid.Column="0" Spacing="{ext:Space 0.5}" VerticalAlignment="Center">
-                                        <TextBlock Text="Update Available"/>
-                                        <TextBlock Text="{Binding UpdateVersion.Version}" 
-                                                   Classes="CaptionTextBlockStyle TextFillColorSecondaryBrush"/>
-                                    </StackPanel>
-                                    
-                                    <Button Grid.Column="2" Content="{material:MaterialIconExt Download}"
-                                            Command="{Binding UpdateCommand}"
-                                            HorizontalAlignment="Stretch"/>
+
+                            <controls:ContentCard Grid.Row="0"
+                                                  Classes="Interactive"
+                                                  Margin="{ext:Space 0, 0, 0, 2}"
+                                                  Padding="{ext:Space 1.5, 1}"
+                                                  PointerPressed="OnCommandPaletteClick">
+                                <Grid ColumnDefinitions="Auto, Auto, *, Auto">
+                                    <material:MaterialIcon Grid.Column="0"
+                                                           Kind="Magnify"
+                                                           Width="16" Height="16"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextFillSecondaryBrush}" />
+
+                                    <TextBlock Grid.Column="1"
+                                               Text="Search"
+                                               Margin="{ext:Space 1, 0, 0, 0}"
+                                               VerticalAlignment="Center"
+                                               Classes="TextFillColorSecondaryBrush" />
+
+                                    <TextBlock Grid.Column="3"
+                                               Text="Ctrl+K"
+                                               VerticalAlignment="Center"
+                                               Classes="CaptionTextBlockStyle TextFillColorTertiaryBrush" />
                                 </Grid>
                             </controls:ContentCard>
 
@@ -385,6 +395,10 @@
             </controls:ContentCard>
         </Grid>
         
+        <controls:CommandPalette x:Name="CommandPalette"
+                                 Grid.Row="0"
+                                 Grid.RowSpan="2" />
+
         <controls:LevelUpOverlay x:Name="LevelUpOverlay" 
                                  Grid.Row="0" 
                                  Grid.RowSpan="2" />

@@ -97,7 +97,7 @@ public partial class InstallationSetupViewModel : ViewModelBase
         AppSettings.Installation.Profiles.Add(Profile);
         
         // MP: no online sign-in step
-        Navigation.Setup.Open<FinishedSetupView>();
+        Navigation.CreateBuilder<FinishedSetupView>().Open();
     }
 }
 

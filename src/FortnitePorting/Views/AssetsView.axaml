@@ -30,7 +30,7 @@
             <ColumnDefinition Width="6*" />
         </Grid.ColumnDefinitions>
 
-        <sidebar:Sidebar x:Name="Sidebar" Grid.Column="0" ItemSelected="OnItemSelected" AutoSelectDefault="False">
+        <sidebar:Sidebar x:Name="Sidebar" Grid.Column="0" ItemSelected="OnItemSelected">
             <sidebar:Sidebar.Items>
                 <sidebar:SidebarItemsSource ItemsSource="{Binding SidebarItems}" />
             </sidebar:Sidebar.Items>
@@ -40,9 +40,9 @@
                         <controls:IconText Text="Show Names" Icon="{Binding ShowNamesIcon}" />
                     </ToggleButton>
                     <Button HorizontalAlignment="Stretch" Command="{Binding ExportAllIconsCommand}"
-                            IsEnabled="{Binding AssetLoader.ActiveLoader.FinishedLoading, FallbackValue=False}"
-                            ToolTip.Tip="Export all high-res icons for the current category to a folder">
-                        <controls:IconText Text="Export Icons" Icon="FolderMultipleImage" />
+                            IsEnabled="{Binding AssetLoader.ActiveLoader.FinishedLoading, FallbackValue=False}">
+                        <controls:IconText Text="{Binding AssetLoader.ActiveLoader.ExportIconsButtonLabel, FallbackValue=Export All Icons}"
+                                           Icon="FolderMultipleImage" />
                     </Button>
                 </StackPanel>
             </sidebar:Sidebar.Footer>
@@ -164,7 +164,7 @@
                     </DropDownButton>
 
                     <controls:SearchBar Grid.Column="8" Watermark="Search"
-                                       Text="{Binding AssetLoader.ActiveLoader.SearchFilter, Mode=TwoWay}" />
+                                       KeyDown="OnSearchKeyDown" />
 
                     <ToggleButton Grid.Column="10" ToolTip.Tip="Regex" HorizontalAlignment="Right"
                                   Content="{material:MaterialIconExt Regex}"

@@ -80,7 +80,7 @@ public partial class CUE4ParseService
         Decompressor = Compression.Decompressor,
         // cached as downloaded, every 64 KB read would inflate its whole 1 MB chunk again
         CacheChunksAsIs = false,
-        Client = TimedClient()
+        Client = CreateManifestClient()
     };
 
     private static System.Net.Http.HttpClient TimedClient()
