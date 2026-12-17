@@ -1,4 +1,6 @@
 using CUE4Parse.FileProvider;
+using CUE4Parse.FileProvider.Objects;
+using CUE4Parse.UE4.IO.Objects;
 using CUE4Parse.UE4.Assets;
 using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Assets.Exports.Component;
@@ -22,11 +24,26 @@ public static class CUE4ParseExtensions
             if (asset.Owner is not { } package)
                 return false;
 
-            editorData = package.GetExports().OfType<T>().FirstOrDefault();
+            editorData = package.GetExports().OfType<T>().FirstOrDefault()
+                         ?? asset.EditorSegment()?.GetExports().OfType<T>().FirstOrDefault();   // MP
             return editorData is not null;
         }
 
-        public bool HasEditorData => asset.Owner is IoPackage { HasOptionalSegment: true };
+        public bool HasEditorData => asset.Owner is IoPackage { HasOptionalSegment: true } || asset.EditorSegmentFile() is not null;   // MP
+
+        // MP: the package's editor-only optional segment, when the provider does not merge it in
+        public GameFile? EditorSegmentFile()
+        {
+            if (asset.Owner is not IoPackage { HasOptionalSegment: false } package || package.Provider is not { } provider) return null;
+            if (!provider.TryGetGameFile(package.Name + ".uasset", out var file) || file is not FIoStoreEntry entry) return null;
+            return provider.Files.TryGetOptionalSegmentPackage(entry.ChunkId.AsPackageId(), out var segment) ? segment : null;
+        }
+
+        public IPackage? EditorSegment()
+        {
+            if (asset.EditorSegmentFile() is not { } file) return null;
+            return asset.Owner!.Provider!.TryLoadPackage(file, out var segment) ? segment : null;
+        }
 
         public string GetCleanedExportPath()
         {

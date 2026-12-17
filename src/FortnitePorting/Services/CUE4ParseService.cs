@@ -224,6 +224,7 @@ public partial class CUE4ParseService : ObservableObject, IService, IResettable
                 new HybridFileProvider(new VersionContainer(AppSettings.Installation.CurrentProfile.UnrealVersion)),
             _ => new HybridFileProvider(AppSettings.Installation.CurrentProfile.ArchiveDirectory, [], new VersionContainer(AppSettings.Installation.CurrentProfile.UnrealVersion)),
         };
+        Provider.MergeOptionalSegments = false;     // MP: editor halves load on demand (TryLoadEditorData)
 
         if (AppSettings.Installation.CurrentProfile.FortniteVersion is EFortniteVersion.LatestInstalled or EFortniteVersion.LatestOnDemand)
         {
