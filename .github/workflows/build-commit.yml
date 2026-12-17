@@ -11,6 +11,10 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      # Material Porter fork: CUE4Parse's native submodules nest deeper than 260 characters
+      - name: Allow Long Paths
+        run: git config --system core.longpaths true
+
       - name: GIT Checkout
         uses: actions/checkout@v4
         with:
