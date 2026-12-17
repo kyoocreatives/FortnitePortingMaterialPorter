@@ -90,6 +90,8 @@ public partial class MaterialPorterService
             });
         var type = Enum.Parse<EExportType>(query["type"] ?? throw new ArgumentException("type missing"));
         var loader = AppServices.AssetLoading.Get(type);
+        // the Assets page pauses every tab but its own; the editor asking for one is reason to load it
+        loader.Unpause();
         if (route == "browse")
         {
             if (!loader.FinishedLoading)
