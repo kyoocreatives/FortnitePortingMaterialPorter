@@ -104,8 +104,14 @@ the middle one and resets the last).
 
 Pushing a tag `v<FP version>-mp.<MP version>` (`v4.3.5-mp.1.14.0`) runs
 `.github/workflows/build-release.yml`: a single-file `FortnitePortingMP.exe` released with
-`RELEASE_NOTES.md` as its text. FP's updater sees `-mp.` as a dev build, so
-`MaterialPorter/ForkUpdates.cs` checks the fork's own releases instead.
+`RELEASE_NOTES.md` as its text.
+
+The app updates itself with FP's updater (`UpdateService`, the update window and the
+`FortnitePorting.Updater` helper embedded in Release builds), pointed at the fork's releases:
+`MaterialPorter/ForkUpdates.cs` finds the newest release, the download must match the SHA-256 GitHub
+lists for the exe, then the helper swaps the exe and starts it again. `-mp.` makes the fork a dev build
+to FP, so FP's own check never runs. `FORTNITEPORTING_MP_UPDATE_FEED` points the check at another
+release list (testing); `MP_NO_SELF_UPDATE` turns it off.
 
 Apps from before this numbering only read GitHub's latest release, and only a whole number after
 `mp.`. A bridge tag has one (`v4.3.5-mp.154-1.13.0`) and the workflow marks it latest; plain tags are

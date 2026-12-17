@@ -23,7 +23,7 @@ public partial class UpdateWindowModel(UpdateService updates, AppService app) : 
 
     public override async Task Initialize()
     {
-        Version = updates.Pending!.Version.GetDisplayString();
+        Version = MaterialPorter.ForkVersion.Display(updates.Pending!.Version.GetDisplayString());     // MP
 
         var result = await updates.DownloadAsync(OnProgress, _cancellation.Token);
         if (_cancellation.IsCancellationRequested)

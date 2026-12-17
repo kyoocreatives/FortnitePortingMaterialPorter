@@ -10,7 +10,7 @@ internal static class Program
     {
         var logPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FortnitePorting",
+            "FortnitePorting MP",     // MP
             "Updates",
             "updater.log");
         

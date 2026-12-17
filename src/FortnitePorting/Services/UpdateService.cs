@@ -24,9 +24,9 @@ public class UpdateService(APIService api) : IService
     {
         Pending = null;
 
-        var repository = await api.FortnitePorting.Repository();
-        var newest = repository?.Versions.MaxBy(version => version.UploadTime);
-        if (newest is null || newest.Version <= Globals.Version)
+        // MP: the fork's GitHub releases, not FP's repository
+        var newest = await MaterialPorter.ForkUpdates.NewestAsync();
+        if (newest is null)
             return false;
 
         Pending = newest;
@@ -50,6 +50,13 @@ public class UpdateService(APIService api) : IService
                 cancellationToken);
 
             if (downloaded is null)
+            {
+                FileSystemExtensions.TryDeleteFile(partialPath);
+                return new UpdateDownloadResult { Error = DownloadFailedMessage };
+            }
+
+            // MP: the exe must be the one GitHub holds for the release
+            if (Pending is MaterialPorter.ForkRelease { Sha256: { } sha256 } && !MaterialPorter.ForkUpdates.Matches(partialPath, sha256))
             {
                 FileSystemExtensions.TryDeleteFile(partialPath);
                 return new UpdateDownloadResult { Error = DownloadFailedMessage };

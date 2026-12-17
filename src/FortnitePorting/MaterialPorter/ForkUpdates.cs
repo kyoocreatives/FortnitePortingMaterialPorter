@@ -1,52 +1,78 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using FortnitePorting.Models;
-using FortnitePorting.Models.Information;
-using FortnitePorting.Services;
+using FortnitePorting.Models.API.Responses;
 using Newtonsoft.Json.Linq;
 using Serilog;
 
 namespace FortnitePorting.MaterialPorter;
 
-/// <summary>Checks the fork's GitHub releases (tagged v4.3.4-mp.1.12.3).</summary>
-// FP's updater would install upstream over the fork; "-mp." makes a release a dev build to FP, so FP never asks.
+/// <summary>A fork release for FP's updater: the exe asset of a GitHub release and its SHA-256.</summary>
+public class ForkRelease : RepositoryVersion
+{
+    public string Tag { get; init; } = string.Empty;
+    public string? Sha256 { get; init; }
+}
+
+/// <summary>Finds the newest fork release (tagged v4.3.4-mp.1.12.3) on GitHub for FP's updater.</summary>
+// "-mp." makes the fork a dev build to FP, so FP's own check (which would install upstream over the fork) never runs.
 public static class ForkUpdates
 {
     public const string Repository = "kyoocreatives/FortnitePortingMaterialPorter";
+    private const string ExecutableName = "FortnitePortingMP.exe";
 
-    public static async Task CheckAsync(InfoService info, AppService app)
+    // a local release list for testing the updater
+    private static string Feed => Environment.GetEnvironmentVariable("FORTNITEPORTING_MP_UPDATE_FEED") is { Length: > 0 } feed
+        ? feed : $"https://api.github.com/repos/{Repository}/releases?per_page=100";
+
+#if MP_NO_SELF_UPDATE
+    public static bool Enabled => false;
+#else
+    // release builds only: -dev and commit builds have no Material Porter version
+    public static bool Enabled => ForkVersion.MaterialPorter(Globals.VersionString) is not null;
+#endif
+
+    public static async Task<ForkRelease?> NewestAsync()
     {
-        // non-release builds (-dev, commit builds) don't check
-        if (ForkVersion.MaterialPorter(Globals.VersionString) is not { } current) return;
-        try
+        if (ForkVersion.MaterialPorter(Globals.VersionString) is not { } current) return null;
+
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("FortnitePortingMP");
+        // the whole list, not releases/latest: GitHub's "latest" stays on the bridge release, for apps from before this numbering
+        var releases = JArray.Parse(await client.GetStringAsync(Feed))
+            .Where(release => !release.Value<bool>("draft") && !release.Value<bool>("prerelease")).ToList();
+        if (ForkVersion.Newest(releases.Select(release => release.Value<string>("tag_name")!)) is not { } tag
+            || ForkVersion.MaterialPorter(tag)! <= current) return null;
+
+        var release = releases.First(release => release.Value<string>("tag_name") == tag);
+        var asset = release["assets"]?.FirstOrDefault(asset => asset.Value<string>("name") == ExecutableName);
+        if (asset?.Value<string>("browser_download_url") is not { } url)
         {
-            using var client = new HttpClient();
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("FortnitePortingMP");
-            // the whole list, not releases/latest: GitHub's "latest" stays on the bridge release, for apps from before this numbering
-            var releases = JArray.Parse(await client.GetStringAsync($"https://api.github.com/repos/{Repository}/releases?per_page=100"))
-                .Where(release => !release.Value<bool>("draft") && !release.Value<bool>("prerelease")).ToList();
-            // an old mp.N tag has no Material Porter version: older than any build that can read this
-            if (ForkVersion.Newest(releases.Select(release => release.Value<string>("tag_name")!)) is not { } tag
-                || ForkVersion.MaterialPorter(tag)! <= current
-                || releases.First(release => release.Value<string>("tag_name") == tag).Value<string>("html_url") is not { } page) return;
-            info.Dialog($"Update {ForkVersion.Display(tag)}", "A new version of FortnitePorting MP is out.", buttons: [
-                new DialogButton
-                {
-                    Text = "Download",
-                    IsPrimary = true,
-                    Action = () => app.Launch(page)
-                },
-                new DialogButton
-                {
-                    Text = "Cancel"
-                }
-            ]);
+            Log.Warning("[Material Porter] release {Tag} has no {Exe}", tag, ExecutableName);
+            return null;
         }
-        catch (Exception e)
+
+        return new ForkRelease
         {
-            Log.Warning("[Material Porter] update check failed: {Error}", e.Message);
-        }
+            Tag = tag,
+            Version = new FPVersion(tag.TrimStart('v')),
+            ExecutableURL = url,
+            UploadTime = release.Value<DateTime>("published_at"),
+            Sha256 = asset.Value<string>("digest") is { } digest && digest.StartsWith("sha256:") ? digest["sha256:".Length..] : null
+        };
+    }
+
+    public static bool Matches(string path, string sha256)
+    {
+        using var stream = File.OpenRead(path);
+        var actual = Convert.ToHexString(SHA256.HashData(stream));
+        if (actual.Equals(sha256, StringComparison.OrdinalIgnoreCase)) return true;
+
+        Log.Error("[Material Porter] update hash {Actual} isn't the release's {Expected}", actual, sha256);
+        return false;
     }
 }

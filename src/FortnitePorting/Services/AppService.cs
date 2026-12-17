@@ -67,7 +67,7 @@ public class AppService(UpdateService updates) : IService
 
     private async Task StartAsync()
     {
-        var hasUpdate = !Globals.IsDevBuild && await TryCheckForUpdateAsync();
+        var hasUpdate = MaterialPorter.ForkUpdates.Enabled && await TryCheckForUpdateAsync();     // MP: the fork's releases
         await TaskService.RunDispatcherAsync(() =>
         {
             if (hasUpdate)
