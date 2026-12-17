@@ -441,7 +441,8 @@ public partial class CUE4ParseService : ObservableObject, IService, IResettable
                 }
 
                 await LoadLocalExtraKeys();
-                
+                await SubmitFallbackKeysAsync();     // MP
+
                 break;
             }
             default:
