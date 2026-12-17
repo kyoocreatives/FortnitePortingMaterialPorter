@@ -146,6 +146,7 @@ class Emitter:
         self.birth = np.zeros(0)                        # birth time per particle
         self.random = np.zeros((0, RANDOMS))
         self.left = 0.0                                 # fraction of a particle carried over by a rate
+        self.spawn_times = {}                           # (loop, spawn) -> its spawn time, drawn once
 
     def _timing(self, system=None):
         """The loop's duration and delay: settings, or values of the system they are bound to
@@ -176,8 +177,8 @@ class Emitter:
             if self.loops == "Once" and loop > 0 or self.loops == "Multiple" and loop >= self.count:
                 break
             start = loop * period + self.delay
-            for spawn in self.spawns:
-                at = start + float(spawn.get("SpawnTime", 0.0))
+            for i, spawn in enumerate(self.spawns):
+                at = start + self._spawn_time(loop, i, spawn)
                 if "Burst" in str(spawn.get("Type")):
                     if since <= at < until:
                         amount = spawn.get("Amount") or {}
@@ -193,6 +194,19 @@ class Emitter:
                         self.left = n - whole
                         times += list(np.linspace(a, b, whole, endpoint=False) + (b - a) / max(whole, 1))
         return times
+
+    def _spawn_time(self, loop, i, spawn):
+        """When a spawn starts in its loop: a float, or since 44.10 a range drawn once per loop."""
+        key = (loop, i)
+        if key not in self.spawn_times:
+            setting = spawn.get("SpawnTime", 0.0)
+            if isinstance(setting, dict):
+                d = Distribution(setting, 0.0, 1, self.system)
+                low, high = float(d.low[0]), float(d.high[0])
+                self.spawn_times[key] = low if low == high else float(self.system.rng.uniform(low, high))
+            else:
+                self.spawn_times[key] = float(setting or 0.0)
+        return self.spawn_times[key]
 
     def tick(self, dt):
         if not self.timed:
