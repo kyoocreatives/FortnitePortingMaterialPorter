@@ -10,6 +10,7 @@ using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Objects.Engine.VectorField;
 using CUE4Parse.UE4.Objects.UObject;
+using CUE4Parse.UE4.Objects.GameplayTags;
 using CUE4Parse.Utils;
 using FortnitePorting.CUE4Parse.Extensions;
 using CUE4Parse.UE4.Objects.Engine;
@@ -63,6 +64,29 @@ public static class Effects
     }
 
     public const string PartEffect = "IdleEffectNiagara", PartSocket = "IdleFXSocketName";
+
+    /// <summary>
+    /// A character part's idle effects with their sockets: IdleEffectNiagara, or since 44.10 the CosmeticPart.VFX.Idle entries of
+    /// CosmeticPartDataList's EffectParameters.
+    /// </summary>
+    public static List<(FSoftObjectPath System, FName Socket)> PartIdle(UObject part)
+    {
+        var own = part.GetOrDefault<FSoftObjectPath>(PartEffect);
+        if (Named(own.AssetPathName)) return [(own, part.GetOrDefault<FName>(PartSocket))];
+        var found = new List<(FSoftObjectPath, FName)>();
+        foreach (var data in part.GetOrDefault("CosmeticPartDataList", Array.Empty<FInstancedStruct>()))
+            foreach (var effect in data.NonConstStruct?.GetOrDefault("EffectParameters", Array.Empty<FStructFallback>()) ?? [])
+            {
+                if (!effect.GetOrDefault<FGameplayTag>("Tag").TagName.Text.EndsWith(".VFX.Idle", StringComparison.OrdinalIgnoreCase)) continue;
+                var system = effect.GetOrDefault<FSoftObjectPath>("Effect");
+                if (!Named(system.AssetPathName)) continue;
+                found.Add((system, effect.GetOrDefault<FStructFallback?>("AttachmentParams")?.GetOrDefault<FName>("SocketName") ?? default));
+            }
+        return found;
+    }
+
+    /// <summary>The systems of PartIdle that are shown.</summary>
+    public static IEnumerable<UObject> PartSystems(UObject part) => PartIdle(part).Select(e => Shown(e.System)).OfType<UObject>();
 
     /// <summary>
     /// The Niagara systems the Effects tab lists: the asset registry's (nearly all islands') and the game's own found by file name
@@ -202,8 +226,8 @@ public static class Effects
                                 .Select(s => Shown(s.GetOrDefault<FSoftObjectPath>("OverrideParticleSystem"))).OfType<UObject>().Select(system => (style, system, index == 0)));
                             // a style's own parts (Blackheart's later stages: a body whose part has the aura)
                             foreach (var path in option.GetOrDefault("VariantParts", Array.Empty<FSoftObjectPath>()))
-                                if (path.TryLoad(out UObject? part) && Shown(part.GetOrDefault<FSoftObjectPath>(PartEffect)) is { } system)
-                                    systems.Add((style, system, index == 0));
+                                if (path.TryLoad(out UObject? part))
+                                    systems.AddRange(PartSystems(part).Select(system => (style, system, index == 0)));
                         }
         }
         catch (Exception e)
@@ -262,7 +286,7 @@ public static class Effects
             case EExportType.Pickaxe:
                 return item.GetOrDefault<UObject?>("WeaponDefinition") is { } weapon ? PickaxeEffectNames(weapon) : [];
             case EExportType.Backpack or EExportType.Outfit:
-                return BaseParts(item, type).Any(p => Shown(p.GetOrDefault<FSoftObjectPath>(PartEffect)) is not null) || StyleSystems(item).Count > 0 ? ["idle"] : [];
+                return BaseParts(item, type).Any(p => PartSystems(p).Any()) || StyleSystems(item).Count > 0 ? ["idle"] : [];
             case EExportType.Glider:
                 return GliderTrails(item).Any(t => Shown(t.System) is not null) ? ["trail"] : [];
             case EExportType.Sprite:
@@ -287,7 +311,7 @@ public static class Effects
                 PickaxeEffects.Select(e => Shown(weapon.GetDataListItem<FSoftObjectPath>(e.Property)))
                     .Concat(PickaxeImpacts(weapon).Select(i => Shown(i.System))),
             EExportType.Backpack or EExportType.Outfit =>
-                BaseParts(item, type).Select(p => Shown(p.GetOrDefault<FSoftObjectPath>(PartEffect))).Concat(StyleSystems(item).Select(s => s.System)),
+                BaseParts(item, type).SelectMany(PartSystems).Concat<UObject?>(StyleSystems(item).Select(s => s.System)),
             EExportType.Glider => GliderTrails(item).Select(t => Shown(t.System)),
             EExportType.Sprite => [Shown(item.GetDataListItem<FSoftObjectPath>(SpriteEffect))],
             EExportType.Item => ItemEffects.Find(item).Select(f => f.System),
@@ -300,7 +324,7 @@ public static class Effects
     public static string? StyleOnlyNote(UObject item, EExportType type)
     {
         if (type is not (EExportType.Backpack or EExportType.Outfit)) return null;
-        if (BaseParts(item, type).Any(p => Shown(p.GetOrDefault<FSoftObjectPath>(PartEffect)) is not null)) return null;
+        if (BaseParts(item, type).Any(p => PartSystems(p).Any())) return null;
         var found = StyleSystems(item);
         if (found.Any(s => s.First)) return null;
         var styles = found.Select(s => s.Style).Where(s => s.Length > 0).Distinct().ToList();

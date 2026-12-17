@@ -799,9 +799,11 @@ public partial class MaterialPorterService
                         var parts = exportType == EExportType.Backpack ? item.Object.GetOrDefault("CharacterParts", Array.Empty<UObject>()) : Effects.OutfitParts(item.Object);
                         foreach (var part in parts)
                         {
-                            if (Effects.Shown(part.GetOrDefault<global::CUE4Parse.UE4.Objects.UObject.FSoftObjectPath>(Effects.PartEffect)) is not { } system) continue;
-                            if (!owners.TryGetValue(system.GetPathName(), out var entry)) owners[system.GetPathName()] = entry = (system, []);
-                            entry.Items.Add($"{item.DisplayName} = {item.Object.GetPathName()}");
+                            foreach (var system in Effects.PartSystems(part))
+                            {
+                                if (!owners.TryGetValue(system.GetPathName(), out var entry)) owners[system.GetPathName()] = entry = (system, []);
+                                entry.Items.Add($"{item.DisplayName} = {item.Object.GetPathName()}");
+                            }
                         }
                     }
                     catch (Exception e) { Log.Warning("census: {Item}: {Error}", item.Object.Name, e.Message); }

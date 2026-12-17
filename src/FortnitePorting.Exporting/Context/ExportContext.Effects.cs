@@ -170,9 +170,9 @@ public partial class ExportContext
     {
         try
         {
-            if (Effects.Shown(Swapped(part.GetOrDefault<FSoftObjectPath>(Effects.PartEffect))) is not { } system) return;
-            var socket = part.GetOrDefault<FName>(Effects.PartSocket);
-            OwnEffect(mesh, system, "idle", Effects.Named(socket) ? socket.Text : null);
+            foreach (var (path, socket) in Effects.PartIdle(part))
+                if (Effects.Shown(Swapped(path)) is { } system)
+                    OwnEffect(mesh, system, "idle", Effects.Named(socket) ? socket.Text : null);
         }
         catch (Exception e)
         {
