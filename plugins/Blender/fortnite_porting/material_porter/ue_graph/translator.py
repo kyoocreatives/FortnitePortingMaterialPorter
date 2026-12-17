@@ -43,7 +43,7 @@ from .substrate import FRONT_ATTRIBUTES, SubstrateMixin, front_material
 
 # expressions with RGB, R, G, B, A, RGBA outputs whose channels come from the wire's mask
 MASKED_OUTPUTS = {"TextureSample", "TextureSampleParameter2D", "TextureSampleParameterCube",
-                  "TextureSampleParameter2DArray", "VectorParameter", "DoubleVectorParameter", "VertexColor"}
+                  "TextureSampleParameter2DArray", "TextureSampleParameterVolume", "VectorParameter", "DoubleVectorParameter", "VertexColor"}
 
 class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, RendererMixin, CustomMixin, TexturesMixin, FunctionsMixin,
                  SubstrateMixin):
@@ -893,12 +893,13 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
                 i = int(p.get("PrimitiveDataIndex") or 0)
                 rgb, a = env.primitive_data(rgb, i, 3), env.primitive_data(a, i + 3, 1)
             return self.rgba_out(rgb, a, out)
-        if t in ("TextureSample", "TextureSampleParameter2D", "TextureSampleParameterCube"):
+        if t in ("TextureSample", "TextureSampleParameter2D", "TextureSampleParameterCube", "TextureSampleParameterVolume"):
             tex = (p.get("Texture") or {}).get("ObjectName", "") if isinstance(p.get("Texture"), dict) else str(p.get("Texture", ""))
             tname = self.tex_param(p, self.tex_key(p.get("Texture")))
             coords = self.input(g, p.get("Coordinates"), scope, None)
             ref = self.input(g, p.get("TextureObject"), scope, None)
-            volume, array = "VolumeTexture" in tex, "Texture2DArray" in tex
+            # a volume parameter samples a volume whatever an instance binds to it
+            volume, array = "VolumeTexture" in tex or t == "TextureSampleParameterVolume", "Texture2DArray" in tex
             if ref is not None and isinstance(ref.s, TexRef):
                 tname, volume, array = ref.s.name, ref.s.volume or volume, ref.s.array or array
                 # UE samples a texture object with the object's sampler type (GetTextureForExpression):
