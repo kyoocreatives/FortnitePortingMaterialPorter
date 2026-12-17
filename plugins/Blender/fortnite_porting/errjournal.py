@@ -3,7 +3,7 @@
 Active only where the journal's folder exists (Documents/Claude/.journal) or CLAUDE_ERROR_JOURNAL names a file, so a
 copy shipped inside an add-on does nothing on other machines. install(source) once per add-on: the first call wraps
 sys.stderr (Blender prints operator, draw, handler and timer errors there) and the exception hooks; later calls only
-add their source name. Master copy: fpfork-private/bench/errjournal.py (copies live in the add-ons)."""
+add their source name. One copy per add-on."""
 import json
 import os
 import sys

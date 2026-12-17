@@ -1,6 +1,6 @@
 """Fortnite's elimination (GameplayCue Athena.Rez.Out: GCN_RezOut) on an imported character.
 
-What the game does (fpfork-private/docs/2026-12-13-elimination-effect.md): the skin glows into the blue grid hologram
+What the game does: the skin glows into the blue grid hologram
 (NewDissolveGradient, 0.5 s), its slots swap to CharacterDeRezShader, whose DissolveGradientPercentage follows the
 cue's TransitionParam curve (1 -> 0 in 0.99 s) and eats the body from the head down, while NS_Player_Teleport_Out_Athena
 (spawned on FX_Chest) throws digitize cubes that the suction pulls to User.PointPosition, and the teleportation drone
