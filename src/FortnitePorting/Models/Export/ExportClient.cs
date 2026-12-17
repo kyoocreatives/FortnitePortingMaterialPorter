@@ -154,7 +154,7 @@ public class ExportClient(EExportServerType serverType) : IDisposable
 
         try
         {
-            await _client.ConnectAsync("127.0.0.1", (int) serverType);
+            await _client.ConnectAsync("127.0.0.1", serverType is EExportServerType.Blender ? MaterialPorter.Fork.BlenderSendPort : (int) serverType);     // MP
             StartListener();
         }
         catch

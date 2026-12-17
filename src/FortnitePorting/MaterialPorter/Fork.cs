@@ -72,6 +72,11 @@ public static partial class Fork
     public const string PluginFolder = "fortnite_porting_mp";
     /// <summary>Upstream's Blender plugin listens on 40000.</summary>
     public const int BlenderPort = 40010;
+    /// <summary>The port exports go to: FORTNITEPORTING_MP_BLENDER_PORT, else BlenderPort for the owner's app and
+    /// 40090 + its bridge port's offset for a profile's (test: 40092), so a test instance never feeds the owner's Blender.</summary>
+    public static int BlenderSendPort => int.TryParse(Environment.GetEnvironmentVariable("FORTNITEPORTING_MP_BLENDER_PORT"), out var port) && port > 0
+        ? port
+        : Profile.Length == 0 ? BlenderPort : 40090 + (BridgePort - 24320);
 
     /// <summary>FORTNITEPORTING_MP_QUIET=1 (Debug test instances): the window opens minimized and never takes the focus,
     /// so a test run doesn't interrupt whatever is in front. =2 (nightly bench): off screen and out of the taskbar.</summary>
