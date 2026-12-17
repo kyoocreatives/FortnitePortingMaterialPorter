@@ -30,6 +30,7 @@ public partial class AssetInfo : Base.BaseAssetInfo
         if (Asset.CreationData.Object is null) return;
         
         var styles = Asset.CreationData.Object.GetOrDefault("ItemVariants", Array.Empty<UObject>());
+        if (Asset.CreationData.ExportType is EExportType.Car) styles = [];     // MP: AddCarStyles reads a car's variants
         foreach (var style in styles)
         {
             var channel = style.GetOrDefault("VariantChannelName", new FText("Style")).Text.ToLower().TitleCase();
