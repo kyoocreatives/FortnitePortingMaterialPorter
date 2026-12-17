@@ -11,7 +11,7 @@ import re
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
-from . import limb_twist, official_proxies, rig_shapes, rig_style
+from . import limb_twist, named_constraint, official_proxies, rig_shapes, rig_style
 
 DATA = os.path.join(os.path.dirname(__file__), "official_rig.json")
 MARK, ON = "fpmp_official_rig", "fpmp_official_rig_on"
@@ -363,9 +363,7 @@ def _neck(obj, neck, s, has):
 
 
 def _constraint(pose_bone, kind, name):
-    c = pose_bone.constraints.new(kind)
-    c.name = PREFIX + name
-    return c
+    return named_constraint.new(pose_bone.constraints, kind, PREFIX + name)
 
 
 def _by_switch(obj, constraint, switch, ik):

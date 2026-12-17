@@ -5,6 +5,8 @@ as swing and twist (stable up to a half turn, bending ignored). Preserve Volume:
 at bent joints (dual quaternion)."""
 import bpy
 
+from . import named_constraint
+
 PREFIX = "TW "          # its own prefix: it stays on when the rig steps aside for an imported animation
 MARK, ON = "fpmp_limb_twist", "fpmp_limb_twist_on"
 # twist bones' limb, the joint at its far end, the bone whose turn they share, and whether they unwind it
@@ -43,8 +45,7 @@ def build(obj):
                 t = max(0.0, min(1.0, (bones[name].head_local - start).dot(direction) / length))
                 share = -(1.0 - t) if unwind else t
                 own_axis, own_sign = _axis(bones[name], direction)
-                c = pb[name].constraints.new('TRANSFORM')
-                c.name = PREFIX + "twist"
+                c = named_constraint.new(pb[name].constraints, 'TRANSFORM', PREFIX + "twist")
                 c.target, c.subtarget = obj, names[2]
                 c.target_space = c.owner_space = 'LOCAL'
                 c.map_from, c.from_rotation_mode = 'ROTATION', 'SWING_TWIST_' + src_axis

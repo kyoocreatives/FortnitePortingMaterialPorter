@@ -92,7 +92,9 @@ def steps(exports, meta, context_type):
     """Importer.Import's work as a generator: one step per map actor, one per other export (stepped.py)."""
     from ..processing.context import ImportContext
     from ..processing.enums import EExportType, EPrimitiveExportType
-    with import_run(exports):
+    from ..processing.context.named_constraint import templates
+    from .isolate import others_idle
+    with import_run(exports), others_idle(exports), templates():
         before = set(bpy.data.objects)
         world = False
         for export in exports:

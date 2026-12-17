@@ -6,6 +6,7 @@ import math
 import bpy
 from mathutils import Matrix
 
+from . import named_constraint
 from .driver_batch import Batch
 
 EXPR, MCH, POSE, COPY = "RL_Expressions", "RL_", "RL_pose_", "RL copy"
@@ -141,8 +142,8 @@ def build(obj, rig, formulas, var):
     _mechanics(obj, [EXPR] + [MCH + n for n in built] + [POSE + n for n in built])
     for name in built:
         obj.pose.bones[MCH + name].rotation_mode = 'XYZ'
-        copy = obj.pose.bones[name].constraints.new('COPY_TRANSFORMS')
-        copy.name, copy.target, copy.subtarget = COPY, obj, POSE + name
+        copy = named_constraint.new(obj.pose.bones[name].constraints, 'COPY_TRANSFORMS', COPY)
+        copy.target, copy.subtarget = obj, POSE + name
     drive(obj, rig, formulas, var)
     return len(built)
 

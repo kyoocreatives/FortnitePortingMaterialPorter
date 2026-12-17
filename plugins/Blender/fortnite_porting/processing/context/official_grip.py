@@ -7,7 +7,7 @@ the target: about the curl axis only (a hinge), except the thumb's base, free to
 The Shrinkwraps have no target and stay muted until a prop is picked on the side's Fingers control."""
 import bpy
 
-from . import rig_style
+from . import named_constraint, rig_style
 from .official_rig import MCH, PREFIX
 
 GRIP, POSE, TARGET = MCH + "grip_", MCH + "grip_pose_", MCH + "grip_tgt_"
@@ -54,27 +54,27 @@ def pose(obj, side, chains):
             length = (chain["pts"][i + 1] - chain["pts"][i]).length
 
             def outside():
-                c = target.constraints.new('LIMIT_DISTANCE')
-                c.name, c.target, c.subtarget = PREFIX + "grip length", obj, control
+                c = named_constraint.new(target.constraints, 'LIMIT_DISTANCE', PREFIX + "grip length")
+                c.target, c.subtarget = obj, control
                 c.distance, c.limit_mode = length, 'LIMITDIST_ONSURFACE'
-                c = target.constraints.new('SHRINKWRAP')
-                c.name, c.shrinkwrap_type, c.wrap_mode = PREFIX + "grip out", 'NEAREST_SURFACE', 'OUTSIDE'
+                c = named_constraint.new(target.constraints, 'SHRINKWRAP', PREFIX + "grip out")
+                c.shrinkwrap_type, c.wrap_mode = 'NEAREST_SURFACE', 'OUTSIDE'
                 c.distance, c.mute = length * THICKNESS, True
 
             for _ in range(2):
                 outside()
-            wrap = target.constraints.new('SHRINKWRAP')
-            wrap.name, wrap.shrinkwrap_type, wrap.wrap_mode = PREFIX + "grip wrap", 'NEAREST_SURFACE', 'ON_SURFACE'
+            wrap = named_constraint.new(target.constraints, 'SHRINKWRAP', PREFIX + "grip wrap")
+            wrap.shrinkwrap_type, wrap.wrap_mode = 'NEAREST_SURFACE', 'ON_SURFACE'
             wrap.distance, wrap.mute = length * THICKNESS, True
             _driver(obj, wrap, "influence", holder, "thumb_wrap" if f == "thumb" else "finger_wrap")
             for _ in range(2):
                 outside()
             if f == "thumb" and i < 2:
-                track = grip.constraints.new('DAMPED_TRACK')       # the thumb's base: a saddle joint
+                track = named_constraint.new(grip.constraints, 'DAMPED_TRACK', PREFIX + "grip")       # the thumb's base: a saddle joint
             else:
-                track = grip.constraints.new('LOCKED_TRACK')       # a hinge: turns about the curl axis only
+                track = named_constraint.new(grip.constraints, 'LOCKED_TRACK', PREFIX + "grip")       # a hinge: turns about the curl axis only
                 track.track_axis, track.lock_axis = 'TRACK_Y', 'LOCK_X'
-            track.name, track.target, track.subtarget = PREFIX + "grip", obj, target.name
+            track.target, track.subtarget = obj, target.name
             _driver(obj, track, "influence", holder, "grip")
             copy = next((c for c in pb[seg].constraints if c.name == PREFIX + "copy"), None)
             if copy is not None:

@@ -12,6 +12,8 @@ import math
 import bpy
 from mathutils import Matrix, Vector
 
+from . import named_constraint
+
 READ, FOLLOW, ADD, AIM, PREFIX = "DR_read_", "DR_follow_", "DR_add_", "DR_aim_", "DR "
 MARK, ON = "fpmp_deform_rig", "fpmp_deform_rig_on"
 GROUP = "Deform Mechanics"
@@ -391,8 +393,8 @@ def _follower(edit, driven, driver):
 
 
 def _copy(pb, kind, subtarget, influence, tag):
-    c = pb.constraints.new(kind)
-    c.name, c.target, c.subtarget, c.influence = PREFIX + tag, pb.id_data, subtarget, influence
+    c = named_constraint.new(pb.constraints, kind, PREFIX + tag)
+    c.target, c.subtarget, c.influence = pb.id_data, subtarget, influence
     return c
 
 

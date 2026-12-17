@@ -8,7 +8,7 @@ import math
 import bpy
 from mathutils import Vector
 
-from . import official_grip, rig_shapes, rig_style
+from . import named_constraint, official_grip, rig_shapes, rig_style
 from .official_rig import HAND, MCH, PREFIX, WIDTHS
 
 LONG = ("index", "middle", "ring", "pinky")
@@ -187,8 +187,7 @@ def _map(c, axis, lo, hi, to_lo, to_hi):
 
 
 def _drive(obj, pivot, control, name, axis, lo, hi, to_lo, to_hi):
-    c = obj.pose.bones[pivot].constraints.new('TRANSFORM')
-    c.name = PREFIX + name
+    c = named_constraint.new(obj.pose.bones[pivot].constraints, 'TRANSFORM', PREFIX + name)
     c.target, c.subtarget = obj, control
     c.owner_space = c.target_space = 'LOCAL'
     c.mix_mode_rot = 'AFTER'
@@ -212,8 +211,8 @@ def _hand_pose(obj, h, color):
         bone.lock_rotation = (False, True, not name.startswith("fingers"))     # Fingers also spreads (Z)
         # past these the mechanisms stop: the control stops there too, and its idle axes stay at 0
         x, z = ((-30.0, 90.0), (-45.0, 45.0)) if name.startswith("fingers") else             ((-60.0, 60.0), (0.0, 0.0)) if name.startswith("palm") else ((-30.0, 90.0), (0.0, 0.0))
-        c = bone.constraints.new('LIMIT_ROTATION')
-        c.name, c.owner_space, c.use_transform_limit = PREFIX + "limits", 'LOCAL', True
+        c = named_constraint.new(bone.constraints, 'LIMIT_ROTATION', PREFIX + "limits")
+        c.owner_space, c.use_transform_limit = 'LOCAL', True
         c.use_limit_x, c.min_x, c.max_x = True, math.radians(x[0]), math.radians(x[1])
         c.use_limit_y = True
         c.use_limit_z, c.min_z, c.max_z = True, math.radians(z[0]), math.radians(z[1])
@@ -235,8 +234,8 @@ def _hand_pose(obj, h, color):
             w = h["spread"][f]
             _drive(obj, pivots[0], "fingers%s_ctrl" % s, "hand spread", "z", -limit, limit, -limit * w, limit * w)
         for i, p in enumerate(pivots):          # the mechanisms together stay within the knuckle's reach
-            c = pb[p].constraints.new('LIMIT_ROTATION')
-            c.name, c.owner_space = PREFIX + "knuckle", 'LOCAL'
+            c = named_constraint.new(pb[p].constraints, 'LIMIT_ROTATION', PREFIX + "knuckle")
+            c.owner_space = 'LOCAL'
             c.use_limit_x, c.min_x, c.max_x = True, -math.radians(BACK), math.radians(chain["rooms"][i])
     if "palm%s_ctrl" % s in pb:
         limit = math.radians(60.0)

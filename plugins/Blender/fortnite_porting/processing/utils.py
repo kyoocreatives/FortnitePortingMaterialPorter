@@ -118,6 +118,8 @@ def merge_parts(parts):
 def create_or_get_collection(name):
     fixed_name = name[:63]
     if existing_collection := bpy.data.collections.get(fixed_name):
+        from ..material_porter.isolate import release     # MP: evaluated again if an import set it aside
+        release(existing_collection)     # MP
         bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection.children.get(fixed_name)
         return existing_collection
     

@@ -10,7 +10,7 @@ import os
 import bpy
 from mathutils import Vector
 
-from . import face_board, rig_shapes, rig_style
+from . import face_board, named_constraint, rig_shapes, rig_style
 
 DATA = os.path.join(os.path.dirname(__file__), "metahuman_board.json")
 LEGACY = os.path.join(os.path.dirname(__file__), "metahuman_legacy.json")     # FN_3LToLegacy_Main_Mapping
@@ -300,8 +300,8 @@ def _knob(obj, c, s):
     limits = c["limits"]
     pb.lock_location = (not limits.get("x"), True, not limits.get("y"))
     pb.lock_rotation = pb.lock_scale = (True, True, True)
-    limit = pb.constraints.new('LIMIT_LOCATION')
-    limit.name, limit.owner_space, limit.use_transform_limit = "MB limit", 'LOCAL', True
+    limit = named_constraint.new(pb.constraints, 'LIMIT_LOCATION', "MB limit")
+    limit.owner_space, limit.use_transform_limit = 'LOCAL', True
     for axis, attr in (("x", "x"), ("y", "z")):
         lo, hi = limits.get(axis) or (0.0, 0.0)
         reach = _length(c["axes"][axis]) * s        # metres per unit of the control's value

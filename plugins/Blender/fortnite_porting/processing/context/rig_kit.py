@@ -10,7 +10,7 @@ from math import pi
 import bpy
 from mathutils import Matrix, Vector
 
-from . import rig_shapes, rig_style
+from . import named_constraint, rig_shapes, rig_style
 
 PREFIX = "RK "                      # constraints the kit puts on game bones: the rig off mutes them
 MCH = "MCH_"
@@ -208,8 +208,8 @@ def look(obj, name, shape, radius, color, width, group, ring=False, at=None, str
 
 def follow(obj, bone, control, name="follow"):
     """The game bone copies its control (same rest frame: exact)."""
-    c = obj.pose.bones[bone].constraints.new('COPY_TRANSFORMS')
-    c.name, c.target, c.subtarget = PREFIX + name, obj, control
+    c = named_constraint.new(obj.pose.bones[bone].constraints, 'COPY_TRANSFORMS', PREFIX + name)
+    c.target, c.subtarget = obj, control
     return c
 
 
@@ -217,26 +217,25 @@ def limb_constraints(obj, limb, angle, setting):
     """The IK half's constraints: IK on the mechanism chain, each game bone (and the foot) copies its follower with
     the limb's IK setting as influence; the pole line stretches to the pole."""
     pose = obj.pose.bones
-    ik = pose[limb["mch"][-1]].constraints.new('IK')
-    ik.name = PREFIX + "ik"
+    ik = named_constraint.new(pose[limb["mch"][-1]].constraints, 'IK', PREFIX + "ik")
     heel = limb.get("heel")
     ik.target, ik.subtarget = obj, (MCH + heel + "_ik_pose" if heel else limb["target"])
     ik.pole_target, ik.pole_subtarget, ik.pole_angle = obj, limb["pole"], angle
     ik.chain_count = len(limb["mch"])
     for bone in limb["bones"]:
         if bone == limb["foot"] and not heel:
-            c = pose[bone].constraints.new('COPY_ROTATION')
-            c.name, c.target, c.subtarget = PREFIX + "ik", obj, MCH + bone + "_ik_pose"
+            c = named_constraint.new(pose[bone].constraints, 'COPY_ROTATION', PREFIX + "ik")
+            c.target, c.subtarget = obj, MCH + bone + "_ik_pose"
             rig_style.driven(obj, c, setting)
-            c = pose[bone].constraints.new('COPY_LOCATION')
-            c.name, c.target, c.subtarget, c.head_tail = PREFIX + "ik tip", obj, limb["mch"][-1], 1.0
+            c = named_constraint.new(pose[bone].constraints, 'COPY_LOCATION', PREFIX + "ik tip")
+            c.target, c.subtarget, c.head_tail = obj, limb["mch"][-1], 1.0
         else:
-            c = pose[bone].constraints.new('COPY_TRANSFORMS')
-            c.name, c.target, c.subtarget = PREFIX + "ik", obj, MCH + bone + ("_ik_hock" if bone == heel else "_ik_pose")
+            c = named_constraint.new(pose[bone].constraints, 'COPY_TRANSFORMS', PREFIX + "ik")
+            c.target, c.subtarget = obj, MCH + bone + ("_ik_hock" if bone == heel else "_ik_pose")
         rig_style.driven(obj, c, setting)
     if heel:
-        c = pose[MCH + heel + "_ik_hock"].constraints.new('COPY_LOCATION')
-        c.name, c.target, c.subtarget, c.head_tail = PREFIX + "ik tip", obj, limb["mch"][-1], 1.0
+        c = named_constraint.new(pose[MCH + heel + "_ik_hock"].constraints, 'COPY_LOCATION', PREFIX + "ik tip")
+        c.target, c.subtarget, c.head_tail = obj, limb["mch"][-1], 1.0
     stretch = pose[limb["line"]].constraints.new('STRETCH_TO')
     stretch.target, stretch.subtarget = obj, limb["pole"]
     line = pose[limb["line"]]
