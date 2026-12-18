@@ -18,7 +18,9 @@ from .dxil_eval import E, Unsupported
 # 7: a masked material's opacity mask from its depth pass
 # 8: loops with a constant count unrolled
 # 9: packed per-pixel bits read as 0 instead of falling back
-REVISION = 9
+# 10: depth-pass opacity mask off until it stops clipping solid materials
+REVISION = 10
+DEPTH_MASK = False
 # brighter than any island glow measured (crystals ~20): what passes is a pass texture read as 0
 EMISSIVE_MAX = 100.0
 
@@ -85,7 +87,8 @@ def surface_of(entry, app, notes):
     except Exception as e:      # a shader the evaluator doesn't know yet: the fallback builds it
         notes.append("compiled shader not followed (%s: %s)" % (type(e).__name__, e))
         return None, None
-    if not isinstance(surf.get("discard"), E) and code.get("depth"):
+    # off: the depth pass's clip still cuts whole solid materials away (a stand-in value it reads, not found yet)
+    if DEPTH_MASK and not isinstance(surf.get("discard"), E) and code.get("depth"):
         code = _depth_mask(entry, app, code, surf, notes)
     return surf, code
 
