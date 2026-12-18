@@ -143,6 +143,9 @@ public partial class ExportContext
     /// <summary>Post process volumes read so far (with the lights); a world export puts them in its Posts (MeshExport).</summary>
     public readonly List<ExportPost> MaterialPorterPosts = [];
 
+    /// <summary>Water bodies read so far (with the actors, whose surface meshes they are); a world export puts them in its Waters (MeshExport).</summary>
+    public readonly List<ExportWater> MaterialPorterWaters = [];
+
     public List<ExportMesh>? MaterialPorterLevel(ULevel level)
     {
         if (level.Owner?.Name is not { } package) return null;
@@ -226,6 +229,9 @@ public partial class ExportContext
             if (withLights)
                 foreach (var p in reader.Posts.Where(p => PassesFilter(p.Actor)).OrderBy(p => p.Actor, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal))
                     MaterialPorterPosts.Add(Post(p));
+            if (actors)
+                foreach (var w in reader.Waters.Where(w => PassesFilter(w.Actor)).OrderBy(w => w.Actor, StringComparer.Ordinal))
+                    MaterialPorterWaters.Add(Water(w));
 
             var decals = reader.Decals.Where(d => PassesFilter(d.Actor))
                 .OrderBy(d => d.Actor, StringComparer.Ordinal).ThenBy(d => d.Name, StringComparer.Ordinal)
@@ -243,7 +249,7 @@ public partial class ExportContext
                 foreach (var e in effects) MaterialPorterEffects.Add(Effect(e));
             MPTrace.Level($"{package}: {meshes.Count} placements ({meshes.Count(m => m is MaterialPorterMesh { MPCastShadow: false })} casting no shadow), " +
                           $"{(withLights ? reader.Lights.Count : 0)} lights, {(withDecals ? reader.Decals.Count : 0)} decals, " +
-                          $"{(withEffects ? reader.Effects.Count : 0)} effects, {(withLights ? reader.Posts.Count : 0)} post process volumes, skipped {string.Join(", ", scan.Skipped.Select(kv => $"{kv.Value} {kv.Key}"))}");
+                          $"{(withEffects ? reader.Effects.Count : 0)} effects, {(withLights ? reader.Posts.Count : 0)} post process volumes, {(actors ? reader.Waters.Count : 0)} water bodies, skipped {string.Join(", ", scan.Skipped.Select(kv => $"{kv.Value} {kv.Key}"))}");
         }
 
         // terrain and HLODs go through FP's own export
@@ -467,6 +473,19 @@ public partial class ExportContext
         };
         SetMaterialPorterTransform(export, p.World);
         return export;
+    }
+
+    /// <summary>One water body as the world export's record: its spline (world cm), river shape, waves and underwater post process.</summary>
+    private static ExportWater Water(MapWater w)
+    {
+        static FVector V(System.Numerics.Vector3 v) => new(v.X, v.Y, v.Z);
+        return new ExportWater
+        {
+            Name = w.Name, Kind = w.Kind, Points = w.Points.Select(V).ToList(), Arrive = w.Arrive.Select(V).ToList(), Leave = w.Leave.Select(V).ToList(),
+            Widths = w.Widths, Depths = w.Depths, WaveHeight = w.WaveHeight, WaterMaterial = w.WaterMaterial,
+            Underwater = w.Underwater, UnderwaterMaterial = w.UnderwaterMaterial, UnderwaterSettings = w.UnderwaterSettings,
+            MPHidden = w.Hidden ? true : null, MPLayer = w.Layer,
+        };
     }
 
     /// <summary>One particle system as the world export's record: world transform, system path and user parameters.</summary>

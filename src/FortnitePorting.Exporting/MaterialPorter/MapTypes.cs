@@ -184,6 +184,32 @@ public sealed class MapPost
     public string Layer { get; init; }
 }
 
+/// <summary>A water body a map places (lake, ocean, river): its spline in world space and what the game's Water plugin draws it with.</summary>
+public sealed class MapWater
+{
+    public string Name { get; init; }
+    public string Actor { get; init; }
+    public string Level { get; init; }
+    /// <summary>"Lake", "Ocean" (the spline is the coast, the water outside it) or "River".</summary>
+    public string Kind { get; init; }
+    /// <summary>The spline's points, Hermite tangents (UE cm, world): lakes and oceans are closed loops.</summary>
+    public List<Vector3> Points { get; init; }
+    public List<Vector3> Arrive { get; init; }
+    public List<Vector3> Leave { get; init; }
+    /// <summary>Rivers: full width and depth per point (cm, the spline metadata), else empty.</summary>
+    public List<float> Widths { get; init; }
+    public List<float> Depths { get; init; }
+    /// <summary>Highest crest above the surface (cm): the Gerstner waves' amplitudes summed.</summary>
+    public float WaveHeight { get; init; }
+    public string WaterMaterial { get; init; }
+    public bool Underwater { get; init; }
+    /// <summary>The underwater post process material: Path, Base (root material); null for none.</summary>
+    public Dictionary<string, object> UnderwaterMaterial { get; init; }
+    public Newtonsoft.Json.Linq.JObject UnderwaterSettings { get; init; }
+    public bool Hidden { get; init; }
+    public string Layer { get; init; }
+}
+
 public sealed class MapOptions
 {
     /// <summary>Also the cells external data layers add (game modes' and events' content, shipped in other plugins); without them, the map as its own cells have it.</summary>

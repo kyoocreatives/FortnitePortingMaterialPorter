@@ -23,6 +23,28 @@ public record ExportPost : ExportObject
     public string? MPLayer;
 }
 
+/// <summary>A water body a level places (lake, ocean, river): the game's spline in world space (UE cm, Name the actor), the river's
+/// width and depth per point, wave height, surface material and underwater post process. An ocean's spline is its coast.</summary>
+public record ExportWater : ExportObject
+{
+    public string Kind = "Lake";
+    public List<FVector> Points = [];
+    public List<FVector> Arrive = [];
+    public List<FVector> Leave = [];
+    public List<float> Widths = [];
+    public List<float> Depths = [];
+    public float WaveHeight;
+    public string? WaterMaterial;
+    public bool Underwater = true;
+    /// <summary>The underwater post process material: Path, Base (root material).</summary>
+    public Dictionary<string, object>? UnderwaterMaterial;
+    public Newtonsoft.Json.Linq.JObject? UnderwaterSettings;
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public bool? MPHidden;
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public string? MPLayer;
+}
+
 /// <summary>A decal a level places (DecalComponent). Transform is the world transform like meshes'; projects along X over a box of DecalSize (half extents, cm) times Scale.</summary>
 public record ExportDecal : ExportObject
 {

@@ -20,16 +20,20 @@ public static class PostSettings
         var materials = new List<Dictionary<string, object>>();
         foreach (var b in settings.GetOrDefault<FStructFallback?>("WeightedBlendables")?.GetOrDefault("Array", Array.Empty<FStructFallback>()) ?? [])
         {
-            if (b.GetOrDefault<FPackageIndex?>("Object") is not { IsNull: false } index || !index.TryLoad(out UMaterialInterface? material) || material is null)
-                continue;
-            var baseMaterial = material;
-            for (var i = 0; i < 16 && baseMaterial is UMaterialInstance { Parent: { IsNull: false } parent } && parent.TryLoad(out UMaterialInterface? up) && up is not null; i++)
-                baseMaterial = up;
-            materials.Add(new Dictionary<string, object>
-            {
-                ["Path"] = material.GetPathName(), ["Base"] = baseMaterial.GetPathName(), ["Weight"] = b.GetOrDefault("Weight", 1f),
-            });
+            if (Material(b.GetOrDefault<FPackageIndex?>("Object")) is not { } m) continue;
+            m["Weight"] = b.GetOrDefault("Weight", 1f);
+            materials.Add(m);
         }
         return (json, materials);
+    }
+
+    /// <summary>A post process material as the plugin reads it: Path and Base (the instance's root material), or null.</summary>
+    public static Dictionary<string, object>? Material(FPackageIndex? index)
+    {
+        if (index is not { IsNull: false } || !index.TryLoad(out UMaterialInterface? material) || material is null) return null;
+        var baseMaterial = material;
+        for (var i = 0; i < 16 && baseMaterial is UMaterialInstance { Parent: { IsNull: false } parent } && parent.TryLoad(out UMaterialInterface? up) && up is not null; i++)
+            baseMaterial = up;
+        return new Dictionary<string, object> { ["Path"] = material.GetPathName(), ["Base"] = baseMaterial.GetPathName() };
     }
 }

@@ -24,6 +24,8 @@ public partial class MeshExport
     public List<ExportEffect>? Effects;
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
     public List<ExportPost>? Posts;
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public List<ExportWater>? Waters;
 
     // Size By Object (maps, prefabs): textures exported below Map Texture Size, and the materials that applies to
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
@@ -104,6 +106,7 @@ public partial class MeshExport
         Lights.AddRange(Context.MaterialPorterLights);
         Decals = [.. Context.MaterialPorterDecals];
         if (Context.MaterialPorterPosts.Count > 0) Posts = [.. Context.MaterialPorterPosts];
+        if (Context.MaterialPorterWaters.Count > 0) Waters = [.. Context.MaterialPorterWaters];
         (Effects ??= []).AddRange(Context.MaterialPorterEffects);
     }
 

@@ -37,6 +37,7 @@ public sealed class MapReader
     public readonly ConcurrentBag<MapDecal> Decals = new();
     public readonly ConcurrentBag<MapEffect> Effects = new();
     public readonly ConcurrentBag<MapPost> Posts = new();
+    public readonly ConcurrentBag<MapWater> Waters = new();
     public readonly ConcurrentBag<MapLandscape> Landscapes = new();
     public int Count => Placed.Count;
     static readonly JsonSerializerSettings Ser = new() { ReferenceLoopHandling = ReferenceLoopHandling.Ignore };
@@ -341,6 +342,7 @@ public sealed class MapReader
         var waterMaterial = waterBody == null ? null : comps
             .Where(x => x.ExportType.Contains("WaterBody", StringComparison.Ordinal) && !x.ExportType.Contains("Mesh", StringComparison.Ordinal))
             .Select(x => PathOf(RefChain(x, "WaterMaterial"))).FirstOrDefault(x => x != null);
+        if (waterBody != null) WaterBody(actor, comps, ctx, root, hidden, waterMaterial);
 
         // a building's skin: texture data by layer, on its main mesh
         var mainName = RefChain(actor, "StaticMeshComponent")?.Name ?? rootName;
@@ -685,6 +687,79 @@ public sealed class MapReader
             Priority = priority, BlendRadius = blendRadius, BlendWeight = blendWeight, Enabled = true,
             Settings = json, Materials = materials, Hidden = hidden, Layer = Layer,
         });
+    }
+
+    /// <summary>
+    /// A lake, ocean or river: its spline in world space (an ocean's is its coast), a river's width and depth per point, its waves'
+    /// height and its underwater post process. Custom bodies (pools, waterfalls) are their mesh only.
+    /// </summary>
+    void WaterBody(UObject actor, List<UObject> comps, LevelContext ctx, UObject root, bool hidden, string waterMaterial)
+    {
+        var body = comps.FirstOrDefault(x => WaterKind(x.ExportType) != null);
+        if (body == null) return;
+        var splineComp = comps.FirstOrDefault(x => x.ExportType == "WaterSplineComponent");
+        var curve = splineComp == null ? null : DelMarTracks.TrackCurve.Read(splineComp);
+        if (curve == null)
+        {
+            scan.Skip("water bodies without a spline");
+            return;
+        }
+        var world = ctx.World(splineComp, root);
+        var kind = WaterKind(body.ExportType);
+        List<float> widths = [], depths = [];
+        if (kind == "River" && LoadRef(actor, "WaterSplineMetadata") is { } meta)
+        {
+            for (var i = 0; i < curve.Points.Count; i++)
+            {
+                widths.Add(CurveAt(meta, "RiverWidth", i, 400f));
+                depths.Add(CurveAt(meta, "Depth", i, 100f));
+            }
+        }
+        var waveHeight = 0f;
+        if (LoadRef(actor, "WaterWaves") is { } waves)
+        {
+            var list = Prop(waves, "GerstnerWaves", Array.Empty<FStructFallback>());
+            waveHeight = list.Length > 0 ? list.Sum(w => w.GetOrDefault("Amplitude", 0f)) : Prop(waves, "MaxWaveHeight", 0f);
+        }
+        var settings = Prop<FStructFallback>(body, "UnderwaterPostProcessSettings");
+        var inner = settings?.GetOrDefault<FStructFallback>("PostProcessSettings");
+        Waters.Add(new MapWater
+        {
+            Name = actor.Name, Actor = actor.Name, Level = ctx.Level, Kind = kind,
+            Points = curve.Points.Select(p => Vector3.Transform(p, world)).ToList(),
+            Arrive = curve.Arrive.Select(t => Vector3.TransformNormal(t, world)).ToList(),
+            Leave = curve.Leave.Select(t => Vector3.TransformNormal(t, world)).ToList(),
+            Widths = widths, Depths = depths, WaveHeight = waveHeight, WaterMaterial = waterMaterial,
+            Underwater = settings?.GetOrDefault("bEnabled", true) ?? true,
+            UnderwaterMaterial = PostSettings.Material(RefChain(body, "UnderwaterPostProcessMaterial")),
+            UnderwaterSettings = inner != null ? PostSettings.Read(inner).Settings : null,
+            Hidden = hidden, Layer = Layer,
+        });
+    }
+
+    static string WaterKind(string type) =>
+        !type.Contains("WaterBody", StringComparison.Ordinal) || type.Contains("Mesh", StringComparison.Ordinal) ? null
+        : type.Contains("Lake", StringComparison.Ordinal) ? "Lake"
+        : type.Contains("Ocean", StringComparison.Ordinal) ? "Ocean"
+        : type.Contains("River", StringComparison.Ordinal) ? "River" : null;
+
+    UObject LoadRef(UObject o, string name)
+    {
+        try { return RefChain(o, name)?.Load(); }
+        catch { return null; }
+    }
+
+    /// <summary>A spline metadata curve (Points: InVal = spline point, OutVal) at point i, linear between keys.</summary>
+    float CurveAt(UObject meta, string name, int i, float fallback)
+    {
+        var keys = Prop<FStructFallback>(meta, name)?.GetOrDefault("Points", Array.Empty<FStructFallback>())
+            .Select(p => (In: p.GetOrDefault("InVal", 0f), Out: p.GetOrDefault("OutVal", fallback))).OrderBy(k => k.In).ToList();
+        if (keys == null || keys.Count == 0) return fallback;
+        if (i <= keys[0].In) return keys[0].Out;
+        for (var k = 1; k < keys.Count; k++)
+            if (i <= keys[k].In)
+                return keys[k - 1].Out + (keys[k].Out - keys[k - 1].Out) * (i - keys[k - 1].In) / Math.Max(keys[k].In - keys[k - 1].In, 1e-6f);
+        return keys[^1].Out;
     }
 
     /// <summary>A brush component's convex hulls' box (centre, half extents; cm in its frame), or null without any.</summary>

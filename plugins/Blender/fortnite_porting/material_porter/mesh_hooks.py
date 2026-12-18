@@ -45,6 +45,8 @@ def after_lights(ctx, data):
     import_effects(ctx, data.get("Effects"))
     from .post_volumes import import_posts
     import_posts(ctx, data.get("Posts"))
+    from .water_bodies import import_waters
+    import_waters(ctx, data.get("Waters"))
     link_housings(ctx)
     # a map's data layers (events the Map page added) each in its collection; hidden actors apart, switched off
     from .hidden import gather, gather_layers
