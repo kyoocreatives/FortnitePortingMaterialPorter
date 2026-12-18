@@ -105,7 +105,13 @@ def _sequence(seq, out):
             for s in tp.get("Sections", []):
                 sec = at(s)
                 sp = sec.get("Properties", {})
-                if kind == "MovieScenePrimitiveMaterialTrack":
+                if kind == "MovieSceneBoolTrack" and prop:
+                    # a switch held over the day (cave days turn the sun's shadows and the sky light's capture off):
+                    # its first key, else its default (omitted when false)
+                    bc = sp.get("BoolCurve") or {}
+                    vals = bc.get("Values") or [bc.get("DefaultValue", False)]
+                    out["components"].setdefault(owner, {})[prop] = bool(vals[0])
+                elif kind == "MovieScenePrimitiveMaterialTrack":
                     # a material swap (Asteria, Ch4 UEFN, Del Mar domes): the section's material, constant over the day
                     mc = sp.get("MaterialChannel") or {}
                     vals = [v for v in (mc.get("Values") or []) if isinstance(v, dict)]
