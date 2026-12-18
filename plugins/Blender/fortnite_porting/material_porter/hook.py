@@ -14,7 +14,7 @@ from collections import namedtuple
 
 import bpy
 
-from . import bridge_import, build, fallback, params
+from . import bridge_import, build, dxil, fallback, params
 from .app_client import AppClient, AppError
 from ..logger import Log
 from ..processing.enums import EExportType, ExportCategory
@@ -149,7 +149,8 @@ def _built(path, variant):
                  and m.get(build.KEY_VARIANT, "") == variant and build.KEY_REPLACES not in m
                  and "mp_rvt_source" not in m
                  and m.get(build.KEY_REV, 1) >= build.BUILD_REVISION
-                 and m.get("mp_fallback", fallback.REVISION) >= fallback.REVISION), None)
+                 and m.get("mp_fallback", fallback.REVISION) >= fallback.REVISION
+                 and m.get("mp_dxil", dxil.REVISION) >= dxil.REVISION), None)
 
 
 def _material(job, entry, obj):

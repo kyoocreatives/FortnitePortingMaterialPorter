@@ -20,7 +20,8 @@ import bpy
 # 2: FP Material Fixer texture names and colour rules
 # 3: textures an island master's graph samples (package imports)
 # 4: compiled shader's textures, colour parameters and folded tints (shader map)
-REVISION = 4
+# 5: built only where the compiled shader can't be followed (dxil)
+REVISION = 5
 
 # texture name -> role (the FP Material Fixer's img_class)
 def _role_of_texture(path):

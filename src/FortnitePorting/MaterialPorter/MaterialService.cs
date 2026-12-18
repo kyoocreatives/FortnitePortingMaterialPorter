@@ -809,6 +809,12 @@ public sealed class MaterialService
             master = info.Master, platform = code.Platform, vertex_factory = code.VertexFactory,
             pixel_type = code.PixelType, pixel = Convert.ToBase64String(code.Pixel ?? []),
             vertex_type = code.VertexType, vertex = code.Vertex == null ? null : Convert.ToBase64String(code.Vertex),
+            pixel_binds = code.PixelBinds, vertex_binds = code.VertexBinds,
+            depth = code.Depth == null ? null : new
+            {
+                pixel_type = code.Depth.PixelType, pixel = Convert.ToBase64String(code.Depth.Pixel ?? []), pixel_binds = code.Depth.PixelBinds,
+                vertex_type = code.Depth.VertexType, vertex = Convert.ToBase64String(code.Depth.Vertex ?? []), vertex_binds = code.Depth.VertexBinds,
+            },
             shader = info.Shader == null ? null : JObject.FromObject(info.Shader, MaterialInfo.Snake),
             collections = await Locked(() => ShaderCollectionsAsync(info.Master)),
         };

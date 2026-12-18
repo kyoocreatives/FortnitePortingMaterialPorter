@@ -1225,10 +1225,15 @@ def build_one(entry, app, objects=(), make_env=None):
     make_env(app, entry, objects) supplies the caller's own env (a time of day's, whose values follow its hour)."""
     mark_bounds(objects)
     if not entry.get("graph"):
-        # master cooked without its graph (UEFN island material): approximate it
+        # master cooked without its graph (UEFN island material): its compiled shader, else an approximation
+        from . import dxil
         from .fallback import build_fallback
-        return build_fallback(entry, app, objects, MaterialEnv, settings,
-                              (PREFIX, KEY_PATH, KEY_REV, BUILD_REVISION, KEY_VARIANT))
+        keys = (PREFIX, KEY_PATH, KEY_REV, BUILD_REVISION, KEY_VARIANT)
+        mat, why = dxil.build(entry, app, objects, MaterialEnv, settings, keys)
+        if mat is not None:
+            return mat, why
+        mat, notes = build_fallback(entry, app, objects, MaterialEnv, settings, keys)
+        return mat, notes + why
     from .ue_graph import core
     core._DEPS.clear()      # groups may have been pruned since the last material
     mat = bpy.data.materials.new(PREFIX + entry["name"])
