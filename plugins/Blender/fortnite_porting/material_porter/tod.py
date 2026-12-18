@@ -246,7 +246,8 @@ def _legacy(out, node):
         "SkyLight/LightColor": track(sky_light, 3),
     }
     for field, name, width in (("FogDensity", "FogDensity", 1), ("FogHeightFalloff", "FogHeightFalloff", 1),
-                               ("FogMaxOpacity", "FogMaxOpacity", 1),
+                               ("FogMaxOpacity", "FogMaxOpacity", 1), ("StartDistance", "StartDistance", 1),
+                               ("DirectionalInscatteringStartDistance", "DirectionalInscatteringStartDistance", 1),
                                ("DirectionalInscatteringExponent", "DirectionalInscatteringExponent", 1),
                                ("DirectionalInscatteringColor", "DirectionalInscatteringLuminance", 3),
                                ("FogInscatteringColor", "FogInscatteringLuminance", 3)):
