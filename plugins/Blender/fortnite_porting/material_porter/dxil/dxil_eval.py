@@ -589,7 +589,7 @@ class Shader:
         if self.compressed and elem in (1, 2):
             if elem == 1:         # RotationScale bits of an identity rotation and scale; its translation in elem 2
                 return _float(COMPRESSED_IDENTITY[c])
-            return self.leaf(("xform", c, 3), 0.0) if c < 3 else 0.0
+            return self.leaf(("objpos", c), 0.0) if c < 3 else 0.0
         if 1 <= elem <= 3:        # LocalToRelativeWorld rows (uncompressed transforms)
             return self.leaf(("xform", elem - 1, c), 1.0 if elem - 1 == c else 0.0)
         return 0.0
