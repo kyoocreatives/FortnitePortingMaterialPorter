@@ -226,6 +226,7 @@ def topo(blocks, order):
 
 
 MAX_ITERATIONS = 64
+MASK_CAMERA_DISTANCE = 500.0
 
 
 def schedule(blocks, order):
@@ -367,6 +368,13 @@ class Shader:
 
     # values ----------------------------------------------------------------------------------------
     def leaf(self, key, fake=0.0):
+        if key[0] == "cam" and getattr(self, "camera_relative", False):
+            # the opacity mask sees the camera 5 m above each pixel (and up to 1 m aside, so screen dithers still
+            # vary): the game's fade near the camera (foliage gone within 1-2 m) does not cut close-ups in Blender
+            wp = self.g.mk("leaf", ("wp", key[1]), fake=0.0)
+            if key[1] == 2:
+                return self.g.mk("add", wp, MASK_CAMERA_DISTANCE)
+            return self.g.mk("sub", wp, self.g.mk("mul", self.g.mk("frac", self.g.mk("mul", wp, 0.01)), 100.0))
         return self.g.mk("leaf", key, fake=fake)
 
     def derivative(self, x, axis):

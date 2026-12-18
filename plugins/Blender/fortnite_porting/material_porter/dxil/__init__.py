@@ -23,7 +23,8 @@ from .dxil_eval import E, Unsupported
 # 12: compressed instance transforms, depth-pass SV_Position from the camera, vertex fetch without a material buffer
 # 13: the depth pass in translated world: PreViewTranslation and the relative camera origin from the camera
 # 14: a depth pass's mask textures found when it reads no material constant
-REVISION = 14
+# 15: the opacity mask ignores the game's fade near the camera
+REVISION = 15
 DEPTH_MASK = True
 # brighter than any island glow measured (crystals ~20): what passes is a pass texture read as 0
 EMISSIVE_MAX = 100.0
