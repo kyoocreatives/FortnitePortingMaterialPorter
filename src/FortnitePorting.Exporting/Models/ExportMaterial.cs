@@ -23,6 +23,7 @@ public record ExportMaterial : ParameterCollection
     public int Slot;
     public int Hash;
     public bool MPHidden; // MP
+    public bool MPPostProcess => BaseMaterial?.MaterialDomain == EMaterialDomain.MD_PostProcess; // MP: a post process material (no mesh)
 
     public string PhysMaterialName;
     public EBlendMode OverrideBlendMode;

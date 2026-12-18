@@ -9,6 +9,7 @@ from ...utils import *
 from ...logger import Log
 from ...material_porter.material_choice import ExactChoice     # MP
 from ...material_porter.material_onto import onto_selected, keep_data_only     # MP
+from ...material_porter.post_material import import_post_materials     # MP
 from ...material_porter.images import own     # MP
 
 def create_texture_node(nodes, name, image, srgb):
@@ -549,6 +550,8 @@ class MaterialImportContext:
         materials = data.get("Materials")
 
         if not materials:
+            return
+        if import_post_materials(self, materials):     # MP: post process materials go to the scene's list, no mesh
             return
         if onto_selected(self, materials):     # MP: onto the selected meshes, with the attributes the material reads
             return
