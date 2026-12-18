@@ -926,7 +926,7 @@ def make_world(day):
 # ------------------------------------------------------------------ the import
 def build_legacy_dome(app, day, dome, entry):
     """A legacy day's dome (Chapters 1-3): each phase's sky material (built as any exact material),
-    shown by the phase's weight at the hour - the phase the hour is in, faded in from the one before."""
+    shown by the phase's weight at the hour - the phases cross-fading over their transitions (tod.phase_weights)."""
     from . import build
     phases = day["legacy"]["phases"]
     by_path = {}
