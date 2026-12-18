@@ -156,7 +156,8 @@ def signature(text, which):
         if eid == "0":
             groups.append({})
         if groups:
-            groups[-1][int(eid)] = name + nodes.get(idx, "") if name == "TEXCOORD" else name
+            sub = nodes.get(idx, "")
+            groups[-1][int(eid)] = name + sub if name == "TEXCOORD" or (name == "COLOR" and sub not in ("", "0")) else name
     k = 0 if which == "Input" else 1
     return groups[k] if k < len(groups) else {}
 

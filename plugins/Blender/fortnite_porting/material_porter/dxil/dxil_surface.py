@@ -2,7 +2,7 @@
 expressions: base colour, metallic, specular, roughness, world normal, emissive, opacity, AO. See dxil_eval."""
 import re
 
-from .dxil_eval import E, Shader, Unsupported, material_buffer
+from .dxil_eval import E, NEAR_PLANE, Shader, Unsupported, material_buffer
 
 
 class TInt(int):
@@ -145,6 +145,13 @@ def _surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_
 
     def pin(sem, row, col):
         sh = ps
+        if sem == "SV_Position" and col >= 2:
+            # the pixel's depth: its distance from the camera as w, reversed-Z NearPlane / w as z (a fade near the
+            # camera clips by it; 1 cm put every pixel at the lens)
+            d = [sh.op("sub", sh.leaf(("wp", c), 0.0), sh.leaf(("cam", c), 0.0)) for c in range(3)]
+            w = sh.op("max", sh.op("sqrt", sh.op("add", sh.op("add", sh.op("mul", d[0], d[0]), sh.op("mul", d[1], d[1])),
+                                                 sh.op("mul", d[2], d[2]))), NEAR_PLANE)
+            return w if col == 3 else sh.op("div", NEAR_PLANE, w)
         if sem in ("TEXCOORD9", "SV_Position"):
             return sh.leaf(("wp", col), 0.0) if col < 3 else 1.0
         if sem == "TEXCOORD10_centroid":
@@ -153,6 +160,9 @@ def _surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_
             return sh.leaf(("normal", col), 1.0 if col == 2 else 0.0) if col < 3 else 1.0
         if sem == "COLOR":
             return sh.leaf(("vcol", col), 1.0)
+        if sem == "COLOR1":
+            # the local vertex factory's PerInstanceParams: no fade-out, visible, no LOD transition dither
+            return (1.0, 1.0, 0.0, 0.0)[col]
         if sem == "MATERIAL_TEXCOORD":
             if rows is not None and (row, col) in rows:
                 return _port(sh, rows[(row, col)])
