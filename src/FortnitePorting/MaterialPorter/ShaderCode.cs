@@ -16,7 +16,7 @@ namespace FortnitePorting.MaterialPorter;
 public static class ShaderCode
 {
     public sealed record BasePass(string Platform, string VertexFactory, string PixelType, byte[] Pixel, string VertexType, byte[] Vertex,
-        Binds PixelBinds = null, Binds VertexBinds = null, Pass Depth = null);
+        Binds PixelBinds = null, Binds VertexBinds = null, Pass Depth = null, string Note = null);
 
     /// <summary>Another pass's shaders: a masked material's depth prepass clips by its opacity mask, the base pass doesn't.</summary>
     public sealed record Pass(string PixelType, byte[] Pixel, Binds PixelBinds, string VertexType, byte[] Vertex, Binds VertexBinds);
@@ -60,7 +60,8 @@ public static class ShaderCode
             depth = new Pass(dps.Type, Container(dpsCode), BindsOf(dps.S, dpsCode), dvs.Type, Container(dvsCode), BindsOf(dvs.S, dvsCode));
         }
         return new BasePass(map.ShaderPlatform.ToString(), "FLocalVertexFactory", ps.Type, Container(psCode),
-            vs.Type, Container(vsCode), BindsOf(ps.S, psCode), vs.S == null ? null : BindsOf(vs.S, vsCode), depth);
+            vs.Type, Container(vsCode), BindsOf(ps.S, psCode), vs.S == null ? null : BindsOf(vs.S, vsCode), depth,
+            psCode == null ? Missing(provider, map) : Container(psCode) == null ? "no DXIL container in the pixel shader's code" : null);
     }
 
     /// <summary>The resource table D3D shader code starts with (FShaderResourceTable), entries split into their fields.</summary>
@@ -127,6 +128,17 @@ public static class ShaderCode
             }
             return group[(int) se.UncompressedOffsetInGroup..(int) end];
         };
+    }
+
+    /// <summary>Why a map's shader code reads as nothing.</summary>
+    static string Missing(IFileProvider provider, FShaderMapBase map)
+    {
+        if (map.Code != null) return "inline code without this shader";
+        var hash = map.ResourceHash?.ToString();
+        if (hash == null) return "no resource hash";
+        Libraries(provider);
+        if (!byHash.TryGetValue(hash[..16], out var hit)) return $"shader map {hash[..16]} in none of {libs.Count} libraries";
+        return $"shader map in {libs.FirstOrDefault(l => l.Lib == hit.Lib).File}, its group not read (missing chunk or compression)";
     }
 
     /// <summary>The DXIL container ("DXBC" header, size at +24) inside a shader's code, which carries a platform header first.</summary>

@@ -809,7 +809,7 @@ public sealed class MaterialService
             master = info.Master, platform = code.Platform, vertex_factory = code.VertexFactory,
             pixel_type = code.PixelType, pixel = Convert.ToBase64String(code.Pixel ?? []),
             vertex_type = code.VertexType, vertex = code.Vertex == null ? null : Convert.ToBase64String(code.Vertex),
-            pixel_binds = code.PixelBinds, vertex_binds = code.VertexBinds,
+            pixel_binds = code.PixelBinds, vertex_binds = code.VertexBinds, code_note = code.Note,
             depth = code.Depth == null ? null : new
             {
                 pixel_type = code.Depth.PixelType, pixel = Convert.ToBase64String(code.Depth.Pixel ?? []), pixel_binds = code.Depth.PixelBinds,
