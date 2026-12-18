@@ -1,3 +1,4 @@
+import os
 import socket
 import struct
 import threading
@@ -18,7 +19,7 @@ class Server(Thread):
         Thread.__init__(self, daemon=True)
         self.queue = deque()
         self.host = '127.0.0.1'
-        self.port = 40010  # MP (upstream FP: 40000)
+        self.port = int(os.environ.get("FORTNITEPORTING_MP_BLENDER_PORT") or 40010)  # MP (upstream FP: 40000)
         self.server = None
         self.running = False
         self.clients = []
@@ -32,7 +33,11 @@ class Server(Thread):
         Log.info(f"Running FP V4 Server at {self.host}:{self.port}")
         try:
             self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            # MP: exclusive, so a second Blender can't share the port and take the exports
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                self.server.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.server.bind((self.host, self.port))
             self.server.listen(5)
             self.running = True
