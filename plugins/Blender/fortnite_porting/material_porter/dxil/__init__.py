@@ -17,7 +17,8 @@ from .dxil_eval import E, Unsupported
 # 6: per-instance custom data falls back to the material's defaults on objects without it
 # 7: a masked material's opacity mask from its depth pass
 # 8: loops with a constant count unrolled
-REVISION = 8
+# 9: packed per-pixel bits read as 0 instead of falling back
+REVISION = 9
 # brighter than any island glow measured (crystals ~20): what passes is a pass texture read as 0
 EMISSIVE_MAX = 100.0
 

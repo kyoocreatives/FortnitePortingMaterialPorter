@@ -330,7 +330,7 @@ class Shader:
     """One run of a pixel (or vertex) shader. inputs(sem, row, col) gives a value for an input element."""
 
     def __init__(self, text, inputs, material_floats, collections=(), stage="ps", notes=None, material_size=None,
-                 scene_buffers=None, custom_count=None):
+                 scene_buffers=None, custom_count=None, lenient=False):
         self.g = Graph()
         self.text = text
         self.inputs = inputs
@@ -341,6 +341,8 @@ class Shader:
         self.scene_buffers = scene_buffers or {0: "instance", 1: "primitive"}
         # the instance's custom data floats (a plain mesh has none: the material's defaults)
         self.custom_count = CUSTOM_COUNT if custom_count is None else custom_count
+        # per-pixel bits (a GBuffer channel packing two halves of a float) read as 0 instead of giving up
+        self.lenient = lenient
         self.notes = notes if notes is not None else []
         self.blocks, self.order, self.dims, self.cb_sizes = parse(text)
         self.sig_in, self.sig_out = signature(text, "Input"), signature(text, "Output")
@@ -485,7 +487,10 @@ class Shader:
         """An integer context: a symbolic value goes in by its made-up value."""
         if isinstance(v, E):
             if v.fake is None:
-                raise Unsupported("integer use of a per-pixel value (%s)" % why)
+                if not self.lenient:
+                    raise Unsupported("integer use of a per-pixel value (%s)" % why)
+                self.notes.append("bits of a per-pixel value read as 0 (%s)" % why)
+                return 0
             return v.fake
         return v
 
