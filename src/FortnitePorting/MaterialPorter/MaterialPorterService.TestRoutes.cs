@@ -918,7 +918,7 @@ public partial class MaterialPorterService
                 effectOwned = loader.Type == EExportType.Effect ? loader.Source.Items.OfType<Models.Assets.Asset.AssetItem>().Count(a => EffectOwners.Owned(a.CreationData.Object)) : -1,
                 effectKinds = loader.Type == EExportType.Effect ? loader.Source.Items.OfType<Models.Assets.Asset.AssetItem>()
                     .GroupBy(a => EffectOwners.KindOf(a.CreationData.Object)).ToDictionary(g => g.Key, g => g.Count()) : null,
-                sample = names.Where(n => n.Contains(filter, StringComparison.OrdinalIgnoreCase)).Take(int.TryParse(query["most"], out var most) ? most : 12),
+                sample = names.Where(n => n.Contains(filter, StringComparison.OrdinalIgnoreCase)).Take(12),
                 cooked, failed = failed.Count, failedSample = failed.Take(12)
             });
         }
