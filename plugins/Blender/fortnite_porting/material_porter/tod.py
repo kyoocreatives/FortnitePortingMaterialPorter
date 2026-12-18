@@ -179,12 +179,23 @@ def _path(ref):
     return "%s.%s" % (base, name or base.rsplit("/", 1)[-1])
 
 
+def _minutes(ph, side, length):
+    """A phase's TransitionIn/Out in hours: its minutes, else its percentage of the phase's length
+    (the editor keeps both in step: minutes = percentage x length x 60)."""
+    m = ph.get("Transition%sTimeInMinutes" % side)
+    if m is not None:
+        return float(m) / 60.0
+    return float(ph.get("PercentageTransition%s" % side, 0.0)) * float(length)
+
+
 def _legacy(out, node):
     """A time of day manager from before day sequences (Chapters 1 to 3: TODM_*): four phases -
-    morning, day, evening, night - each beginning at an hour, fading in over its minutes, with its
-    sun (colour, brightness), sky light colour, height fog and sky dome material; the sun turns from
-    its sunrise rotation to its sunset one over the day, the moon back across at night. Turned into
-    what the day sequences give: sampled tracks, a sun path, and the phases (`phase_weights`)."""
+    morning, day, evening, night - each beginning at an hour, with its sun (colour, brightness), sky
+    light colour, height fog and sky dome material. Two phases cross-fade around the hour the second
+    begins: over the first one's TransitionOut minutes before it and the second one's TransitionIn
+    minutes after (`phase_weights`). The sun turns from its sunrise rotation to its sunset one over the
+    day, the moon back across at night. Turned into what the day sequences give: sampled tracks, a sun
+    path, and the phases."""
     raw = [{} for _ in PHASE_KEYS]
     for exports in reversed(node.get("Actors") or []):
         for x in exports:
@@ -206,7 +217,8 @@ def _legacy(out, node):
     for i, ph in enumerate(raw):
         phases.append({
             "begin": float(begins[i]) % 24.0, "length": float(lengths[i]),
-            "in": float(ph.get("TransitionInTimeInMinutes", 60.0)) / 60.0,
+            "in": _minutes(ph, "In", lengths[i]),
+            "out": _minutes(ph, "Out", lengths[i]),
             "sky": _path(ph.get("SkyMaterialInstance")), "stars": _path(ph.get("StarMapMaterialInstance")),
             "values": ph,
         })
@@ -294,27 +306,39 @@ def _legacy(out, node):
 
 
 def phase_weights(d, t):
-    """How much of each of a legacy day's four phases shows at hour t: the phase t is in, faded in
-    from the one before over its TransitionInTime."""
+    """How much of each of a legacy day's four phases shows at hour t. Phase i cross-fades into phase
+    i+1 over [begin(i+1) - out(i), begin(i+1) + in(i+1)] (smoothstep), out = the first phase's
+    TransitionOut, in = the second's TransitionIn; outside those windows one phase shows alone. The
+    game's own blend is native code (AFortTimeOfDayManager): this reads the phase fields as named."""
     phases = d["legacy"]["phases"]
+    n = len(phases)
     t = t % 24.0
+    w = [0.0] * n
+    for i in range(n):
+        prev, cur = phases[(i - 1) % n], phases[i]
+        b = cur["begin"]
+        # a phase's two transitions share its length
+        out_h = prev["out"] if "out" in prev else _minutes(prev.get("values") or {}, "Out", prev["length"])  # older imports
+        out_h = min(float(out_h), 0.5 * prev["length"])
+        in_h = min(float(cur["in"]), 0.5 * cur["length"])
+        span = out_h + in_h
+        x = (t - (b - out_h)) % 24.0
+        if span > 0.0 and x < span:
+            s = x / span
+            f = s * s * (3 - 2 * s)
+            w = [0.0] * n
+            w[(i - 1) % n] = 1.0 - f
+            w[i] = f
+            return w
+    # no cross-fade at t: the phase t is in
     cur = None
     for i, p in enumerate(phases):
         if (t - p["begin"]) % 24.0 < p["length"]:
             cur = i
             break
     if cur is None:
-        cur = min(range(4), key=lambda i: (t - phases[i]["begin"]) % 24.0)
-    w = [0.0] * 4
-    x = (t - phases[cur]["begin"]) % 24.0
-    fade = phases[cur]["in"]
-    if fade <= 0.0 or x >= fade:
-        f = 1.0
-    else:
-        s = x / fade
-        f = s * s * (3 - 2 * s)
-    w[cur] = f
-    w[(cur - 1) % 4] += 1.0 - f
+        cur = min(range(n), key=lambda i: (t - phases[i]["begin"]) % 24.0)
+    w[cur] = 1.0
     return w
 
 
