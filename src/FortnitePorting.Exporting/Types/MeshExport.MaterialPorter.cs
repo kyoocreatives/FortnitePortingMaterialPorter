@@ -135,8 +135,15 @@ public partial class MeshExport
                 return true;
             case EExportType.Effect:
                 // an effect the tab lists unread is read now
-                Meshes.Add(Context.Effect(MaterialPorter.Unloaded.Read(asset, Context.Meta.Provider.Provider)));
+            {
+                var system = MaterialPorter.Unloaded.Read(asset, Context.Meta.Provider.Provider);
+                var effect = Context.Effect(system);
+                // a screen effect goes on the scene's camera, as the game plays it
+                if (effect is MaterialPorter.MaterialPorterMesh { MPEffect: { } node } && MaterialPorter.LensEffects.Is(system, Context.Meta.Provider.Provider))
+                    node["Camera"] = true;
+                Meshes.Add(effect);
                 return true;
+            }
             case EExportType.TimeOfDay:
                 ExportTimeOfDay(asset);
                 return true;

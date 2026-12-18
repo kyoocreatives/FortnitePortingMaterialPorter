@@ -479,6 +479,10 @@ def finish(context, mesh, root):
     rig = getattr(context, "mp_selected_armature", None)
     if fx.get("Attach") and rig is not None:
         effect_replay.attach(root, rig)
+    elif fx.get("Camera") and scene.camera is not None:
+        from . import screen_effect
+        screen_effect.attach(root, scene.camera)
+        _log("%s: a screen effect, put on the camera %s" % (root.name, scene.camera.name))
     # a pickaxe's own effect or an animation's goes on its socket
     bone, offset = mesh.get("MPParentBone") or fx.get("Bone"), fx.get("Offset")
     if offset is None and fx.get("Place"):      # where an item's effect sits on its socket
