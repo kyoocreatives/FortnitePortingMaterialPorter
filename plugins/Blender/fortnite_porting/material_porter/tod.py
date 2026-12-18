@@ -112,6 +112,11 @@ def _sequence(seq, out):
                     out["tracks"]["%s/%s" % (owner, prop)] = _rgb(sp, per_hour)
                 elif prop and "FloatCurve" in sp:
                     out["tracks"]["%s/%s" % (owner, prop)] = [_channel(sp["FloatCurve"], per_hour)]
+                elif prop and "Curves" in sp:
+                    # a vector (a post process's grading FVector4): one channel per component used
+                    used = int(sp.get("ChannelsUsed") or tp.get("NumChannelsUsed") or 4)
+                    curves = ["Curves"] + ["Curves[%d]" % i for i in range(1, used)]
+                    out["tracks"]["%s/%s" % (owner, prop)] = [_channel(sp.get(k) or {}, per_hour) for k in curves]
                 elif slot:
                     for e in sp.get("ScalarParameterInfosAndCurves", []):
                         out["material"]["%s/%s" % (slot, e["ParameterInfo"]["Name"])] = \
