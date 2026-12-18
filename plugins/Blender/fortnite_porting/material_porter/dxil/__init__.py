@@ -22,7 +22,8 @@ from .dxil_eval import E, Unsupported
 # 11: on again: the pixel's depth is its distance to the camera, COLOR1 is PerInstanceParams
 # 12: compressed instance transforms, depth-pass SV_Position from the camera, vertex fetch without a material buffer
 # 13: the depth pass in translated world: PreViewTranslation and the relative camera origin from the camera
-REVISION = 13
+# 14: a depth pass's mask textures found when it reads no material constant
+REVISION = 14
 DEPTH_MASK = True
 # brighter than any island glow measured (crystals ~20): what passes is a pass texture read as 0
 EMISSIVE_MAX = 100.0
@@ -30,12 +31,12 @@ EMISSIVE_MAX = 100.0
 
 def _paths(code, entry):
     """{t register: (texture path, kind)} of the material's own textures, the instance's over the master's."""
-    from .binds import material_textures
+    from .binds import material_buffer_index, material_textures
     from .dxil_eval import parse
     hints = code.get("shader") or {}
     chain = entry.get("textures") or {}
     sizes = parse(code["_ps"])[3]
-    regs = material_textures(code.get("pixel_binds"), hints, max(sizes) if sizes else -1)
+    regs = material_textures(code.get("pixel_binds"), hints, material_buffer_index(code.get("pixel_binds"), sizes))
     regs.update(code.get("_extra_regs") or {})
     out = {}
     for reg, i in regs.items():
@@ -115,8 +116,8 @@ def _depth_mask(entry, app, code, surf, notes):
         notes.append("opacity mask not followed (%s: %s)" % (type(e).__name__, e))
         return code
     base_sizes, depth_sizes = parse(code["_ps"])[3], parse(ps)[3]
-    base = binds.material_textures(code.get("pixel_binds"), hints, max(base_sizes) if base_sizes else -1)
-    own = binds.material_textures(depth.get("pixel_binds"), hints, max(depth_sizes) if depth_sizes else -1)
+    base = binds.material_textures(code.get("pixel_binds"), hints, binds.material_buffer_index(code.get("pixel_binds"), base_sizes))
+    own = binds.material_textures(depth.get("pixel_binds"), hints, binds.material_buffer_index(depth.get("pixel_binds"), depth_sizes))
     at = {i: r for r, i in base.items()}
     extra, moved = {}, {}
     for r, i in own.items():

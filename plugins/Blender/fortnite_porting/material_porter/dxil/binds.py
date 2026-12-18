@@ -27,6 +27,16 @@ def scene_buffers(binds):
     return {reg: SCENE_RESOURCES[res] for ub, res, reg in entries(binds.get("Srvs")) if ub == scene[0] and res in SCENE_RESOURCES}
 
 
+def material_buffer_index(binds, cb_sizes):
+    """The material uniform buffer's index: the one its textures name that is no named (global) buffer; a shader
+    that reads no material constant has no cbuffer for it to size."""
+    named = {int(b.split(":")[0]) for b in (binds or {}).get("Buffers") or [] if ":" in b}
+    ubs = {ub for ub, res, reg in entries((binds or {}).get("Textures"))} - named
+    if ubs:
+        return max(ubs)
+    return max(cb_sizes) if cb_sizes else -1
+
+
 def material_textures(binds, hints, material_cb):
     """{t register: index into hints["textures"]} for the material uniform buffer's textures.
     Its layout has each texture parameter in hints order (by kind: 2D, cube, arrays, volume), then its sampler."""
