@@ -599,9 +599,16 @@ class Shader:
             return _float([0, 0, 1, 0][c])
         if elem == 1:
             return 0.0                          # PositionHigh: one tile at the origin
-        if 2 <= elem <= 4:                      # LocalToRelativeWorld
+        if 2 <= elem <= 4:                      # LocalToRelativeWorld, its translation in .w
+            if c == 3:
+                return self.leaf(("objpos", elem - 2), 0.0)
             return self.leaf(("xform", elem - 2, c), 1.0 if elem - 2 == c else 0.0)
-        if 5 <= elem <= 7:                      # RelativeWorldToLocal
+        if 5 <= elem <= 7:                      # RelativeWorldToLocal: .w = -(its row . the object's position)
+            if c == 3:
+                r = elem - 5
+                terms = [self.op("mul", self.leaf(("ixform", r, j), 1.0 if r == j else 0.0), self.leaf(("objpos", j), 0.0))
+                         for j in range(3)]
+                return self.op("neg", self.op("add", self.op("add", terms[0], terms[1]), terms[2]))
             return self.leaf(("ixform", elem - 5, c), 1.0 if elem - 5 == c else 0.0)
         if 8 <= elem <= 13:                     # previous frame: the same
             return self._primitive(elem - 6, c)
