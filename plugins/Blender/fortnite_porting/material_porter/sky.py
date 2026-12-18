@@ -1076,6 +1076,10 @@ def finish(context, mesh, root, children):
             obj[KEY] = day["name"]
             continue
         if "SkyDome" in (data.get("Path") or ""):
+            # the day's own dome materials (a collection's swap tracks) over the exported mesh's
+            for i, ref in enumerate(((day.get("components") or {}).get("SkyDome") or {}).get("OverrideMaterials") or []):
+                if tod._path(ref):
+                    paths[i] = tod._path(ref)
             sky_entry, sun_entry = entry(paths.get(0)), entry(paths.get(1))
             if sky_entry is not None and sun_entry is None and _is_disc(sky_entry):
                 # the dome's only material is its sun and moon disc: the sky is the atmosphere
