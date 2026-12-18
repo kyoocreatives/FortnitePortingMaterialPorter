@@ -314,6 +314,8 @@ def _schedule(succ, entry, back, nodes):
 PRIM_ID = 0
 INSTANCE_FLAGS = 0x2 | 0x4             # HAS_RANDOM | HAS_CUSTOM_DATA
 CUSTOM_COUNT = 16
+# DecodeTransform: octahedral Z (0, 0, 1), spin 0 on Y, scale 1 = (49152 - 32768) * 2^(128 - 15 - 127)
+COMPRESSED_IDENTITY = (32768 | 32768 << 16, 16384, 49152 | 49152 << 16, 49152 | 128 << 16)
 TILE_LOG2, TILE_STRIDE = 16, 1 << 22
 PAYLOAD_OFFSET, PAYLOAD_STRIDE = 1 << 20, 4
 PRIM_STRIDE = 44
@@ -342,6 +344,8 @@ class Shader:
         self.scene_buffers = scene_buffers or {0: "instance", 1: "primitive"}
         # the instance's custom data floats (a plain mesh has none: the material's defaults)
         self.custom_count = CUSTOM_COUNT if custom_count is None else custom_count
+        # instance transforms packed as rotation/scale bits + translation: every Fortnite vertex shader decodes them
+        self.compressed = True
         # per-pixel bits (a GBuffer channel packing two halves of a float) read as 0 instead of giving up
         self.lenient = lenient
         self.notes = notes if notes is not None else []
@@ -582,6 +586,10 @@ class Shader:
             if c == 2:
                 return 0.0
             return self.leaf(("random",), 0.5)
+        if self.compressed and elem in (1, 2):
+            if elem == 1:         # RotationScale bits of an identity rotation and scale; its translation in elem 2
+                return _float(COMPRESSED_IDENTITY[c])
+            return self.leaf(("xform", c, 3), 0.0) if c < 3 else 0.0
         if 1 <= elem <= 3:        # LocalToRelativeWorld rows (uncompressed transforms)
             return self.leaf(("xform", elem - 1, c), 1.0 if elem - 1 == c else 0.0)
         return 0.0

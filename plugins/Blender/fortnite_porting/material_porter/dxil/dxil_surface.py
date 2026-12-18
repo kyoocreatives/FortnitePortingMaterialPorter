@@ -138,20 +138,21 @@ def _surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_
     ps_sizes = parse(ps_text)[3]
     if vs_text:
         try:
-            rows = _vertex_rows(vs_text, mb, collections, notes, ps_sizes.get(max(ps_sizes)) if ps_sizes else None,
+            rows = _vertex_rows(vs_text, mb, collections, notes, ps_sizes.get(max(ps_sizes)) if ps_sizes else -1,
                                 scene_buffers[1], custom_count, lenient)
         except Unsupported as e:
             notes.append("vertex shader: %s (texcoords read as mesh UVs)" % e)
 
     def pin(sem, row, col):
         sh = ps
-        if sem == "SV_Position" and col >= 2:
-            # the pixel's depth: its distance from the camera as w, reversed-Z NearPlane / w as z (a fade near the
-            # camera clips by it; 1 cm put every pixel at the lens)
+        if sem == "SV_Position" and depth:
+            # the depth pass: SVPositionToTranslatedWorld is the identity, so xyz is the position from the camera
+            # (a fade near the camera measures it) and w its distance, the view depth
             d = [sh.op("sub", sh.leaf(("wp", c), 0.0), sh.leaf(("cam", c), 0.0)) for c in range(3)]
-            w = sh.op("max", sh.op("sqrt", sh.op("add", sh.op("add", sh.op("mul", d[0], d[0]), sh.op("mul", d[1], d[1])),
-                                                 sh.op("mul", d[2], d[2]))), NEAR_PLANE)
-            return w if col == 3 else sh.op("div", NEAR_PLANE, w)
+            if col < 3:
+                return d[col]
+            return sh.op("max", sh.op("sqrt", sh.op("add", sh.op("add", sh.op("mul", d[0], d[0]), sh.op("mul", d[1], d[1])),
+                                                    sh.op("mul", d[2], d[2]))), NEAR_PLANE)
         if sem in ("TEXCOORD9", "SV_Position"):
             return sh.leaf(("wp", col), 0.0) if col < 3 else 1.0
         if sem == "TEXCOORD10_centroid":
