@@ -198,6 +198,15 @@ def _successors(code):
     return []
 
 
+def _blocks_of(items):
+    for it in items:
+        if isinstance(it, tuple):
+            yield it[1]
+            yield from _blocks_of(it[3])
+        else:
+            yield it
+
+
 def topo(blocks, order):
     succ = {b: _successors(blocks[b]) for b in order}
     state, out = {}, []
@@ -213,6 +222,91 @@ def topo(blocks, order):
         out.append(b)
     visit("0")
     return list(reversed(out))
+
+
+MAX_ITERATIONS = 64
+
+
+def schedule(blocks, order):
+    """The blocks in execution order: a block id, or a loop ("loop", header, latch, its own schedule). A loop is
+    run again while its back edge's condition, a constant, says so (see Shader.run_loop)."""
+    succ = {b: _successors(blocks[b]) for b in order}
+    back = set()
+    state = {}
+
+    def dfs(b):
+        state[b] = 1
+        for t in succ[b]:
+            if state.get(t) == 1:
+                back.add((b, t))
+            elif t not in state:
+                dfs(t)
+        state[b] = 2
+    dfs("0")
+    return _schedule(succ, "0", back, set(state))
+
+
+def _schedule(succ, entry, back, nodes):
+    loops = {}          # header -> (latch, body)
+    for latch, header in back:
+        if header not in nodes or latch not in nodes:
+            continue
+        if header in loops:
+            raise Unsupported("loop with two back edges")
+        pred = {}
+        for b in nodes:
+            for t in succ[b]:
+                if (b, t) not in back:
+                    pred.setdefault(t, []).append(b)
+        body, todo = {header, latch}, [latch]
+        while todo:
+            x = todo.pop()
+            if x == header:
+                continue
+            for p in pred.get(x, []):
+                if p not in body:
+                    body.add(p)
+                    todo.append(p)
+        loops[header] = (latch, body)
+    # nested loops: the outer one keeps them in its body; only outermost headers are contracted here
+    inner = {h for h, (_, body) in loops.items() for h2, (_, b2) in loops.items() if h2 != h and h in b2 and len(b2) > len(body)}
+    outer = {h: v for h, v in loops.items() if h not in inner}
+    owner = {}
+    for h, (_, body) in outer.items():
+        for b in body:
+            owner[b] = h
+    rep = lambda b: owner.get(b, b)
+    nsucc = {}
+    for b in nodes:
+        for t in succ[b]:
+            if (b, t) in back and rep(b) == rep(t):
+                continue
+            if rep(t) != rep(b):
+                if t in owner and t != owner[t]:
+                    raise Unsupported("jump into a loop")
+                nsucc.setdefault(rep(b), []).append(rep(t))
+    state, out = {}, []
+
+    def visit(b):
+        state[b] = 1
+        for t in nsucc.get(b, []):
+            if state.get(t) == 1:
+                raise Unsupported("loop in the shader")
+            if t not in state:
+                visit(t)
+        state[b] = 2
+        out.append(b)
+    visit(rep(entry))
+    items = []
+    for b in reversed(out):
+        if b in outer:
+            latch, body = outer[b]
+            inner_back = {(x, y) for x, y in back if x in body and y in body and (x, y) != (latch, b)}
+            sub = {x: [t for t in succ[x] if t in body and (x, t) != (latch, b)] for x in body}
+            items.append(("loop", b, latch, _schedule(sub, b, inner_back, body)))
+        else:
+            items.append(b)
+    return items
 
 
 # ------------------------------------------------------------------------------------------------ the made-up scene
@@ -523,13 +617,60 @@ class Shader:
 
     # run -------------------------------------------------------------------------------------------
     def run(self):
-        order = topo(self.blocks, self.order)
-        guard = {"0": True}
-        edges = {}
-        for b in order:
+        self.guard, self.edges = {"0": True}, {}
+        self.loop_in = {}       # loop header -> its latch and the values its phis take from it, after a first pass
+        self.run_items(schedule(self.blocks, self.order))
+        return self
+
+    def run_items(self, items):
+        for it in items:
+            if isinstance(it, tuple):
+                self.run_loop(*it[1:])
+            else:
+                self.run_block(it)
+
+    def run_loop(self, header, latch, items):
+        """The body again while the back edge is taken: its condition must be a constant (a counter)."""
+        entry = self.guard.get(header, False)
+        if entry is False or (not isinstance(entry, E) and not entry):
+            return
+        body = set(_blocks_of(items))
+        for k in range(MAX_ITERATIONS):
+            for b in body:
+                if b != header:
+                    self.guard.pop(b, None)
+            for key in [e for e in self.edges if e[0] in body]:
+                del self.edges[key]
+            self.guard[header] = entry
+            self.run_items(items)
+            term = next(rhs for dest, rhs, cmt in self.blocks[latch] if rhs.startswith("br "))
+            m = re.match(r"br i1 (\S+), label %(\d+), label %(\d+)", term)
+            if m:
+                c = self.val(m.group(1))
+                if isinstance(c, E):
+                    raise Unsupported("loop running a per-pixel number of times")
+                taken = (m.group(2) == header) == bool(c)
+            else:
+                taken = True
+            if not taken:
+                self.loop_in.pop(header, None)
+                return
+            # the header's phis, for the next pass: what they take from the latch now
+            vals = {}
+            for dest, rhs, cmt in self.blocks[header]:
+                if rhs.startswith("phi "):
+                    for v, pred in re.findall(r"\[ ([^,]+), %(\d+) \]", rhs):
+                        if pred == latch:
+                            vals[dest] = self.val(v)
+            self.loop_in[header] = vals
+        raise Unsupported("loop running over %d times" % MAX_ITERATIONS)
+
+    def run_block(self, b):
+        guard, edges = self.guard, self.edges
+        if True:
             gb = guard.get(b, False)
             if gb is False or (not isinstance(gb, E) and not gb):
-                continue
+                return
             self.block = b
             self.gb = gb
             for dest, rhs, cmt in self.blocks[b]:
@@ -550,6 +691,10 @@ class Shader:
                 if rhs.startswith("ret"):
                     continue
                 if rhs.startswith("phi "):
+                    again = self.loop_in.get(b)
+                    if again is not None and dest in again:      # a loop header's later pass
+                        self.vals["%" + dest] = again[dest]
+                        continue
                     m = re.match(r"phi (\S+) (.*)", rhs)
                     inc = []
                     for v, pred in re.findall(r"\[ ([^,]+), %(\d+) \]", m.group(2)):
@@ -566,7 +711,6 @@ class Shader:
                     self.vals["%" + dest] = res
                     continue
                 self.step(dest, rhs, cmt)
-        return self
 
     def put(self, dest, v):
         if dest is not None:

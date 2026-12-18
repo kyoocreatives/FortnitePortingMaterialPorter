@@ -16,7 +16,8 @@ from .dxil_eval import E, Unsupported
 # 5: screen derivatives by the chain rule (flat-shaded normals), no NaN constants
 # 6: per-instance custom data falls back to the material's defaults on objects without it
 # 7: a masked material's opacity mask from its depth pass
-REVISION = 7
+# 8: loops with a constant count unrolled
+REVISION = 8
 # brighter than any island glow measured (crystals ~20): what passes is a pass texture read as 0
 EMISSIVE_MAX = 100.0
 
