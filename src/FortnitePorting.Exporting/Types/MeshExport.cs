@@ -306,6 +306,7 @@ public partial class MeshExport : BaseExport
             case EExportType.Build:
             case EExportType.GameplayActor:     // MP
             {
+                if (Type is EExportType.GameplayActor) asset = MaterialPorter.Unloaded.Read(asset, Context.Meta.Provider.Provider);     // MP: listed unread
                 if (asset is UBlueprintGeneratedClass blueprintGeneratedClass)
                 {
                     AddObjects(Context.Blueprint(blueprintGeneratedClass, spawns: Type is EExportType.GameplayActor or EExportType.Mesh));     // MP

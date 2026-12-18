@@ -41,10 +41,12 @@ Assets
   over the scene's frames; GPU and stateless emitters are approximated. **Attach to Camera** (sidebar > Effect) plays one on the
   scene camera as the game plays a screen (camera lens) effect (`material_porter/screen_effect.py`).
 - **Rocket Racing** cars and tracks; **LEGO** outfits, emotes, props and wildlife.
-- **Gameplay actors, whole** (Assets > Gameplay > Gameplay Actors: the storm, shield bubbles; or any actor blueprint from
+- **Gameplay actors, whole** (Assets > Gameplay > Gameplay Actors: the storm and shield bubbles by name, then every actor blueprint that draws
+  something, about 6,600, and every actor an item places, named after its item; or any actor blueprint from
   Files): parents' components, child actors and the actors it spawns, placed as the game attaches them, with run-time
   scales (a shield bubble's dome at its MaxScale) and post process (materials, grading on an empty's `mp_post_settings`).
   An item's export with its effects brings what its projectile deploys (`Context/ExportContext.Actors.cs`, `MaterialPorter/ActorSpawns.cs`).
+  The listing reads export maps only and keeps them per build (`MaterialPorter/GameplayActors.cs`, `MaterialPorter/ActorOwners.cs`).
 
 Editor
 - **Fortnite editor** in stock Blender 5.2 and up (`operator/fortnite_editor/`, routes in

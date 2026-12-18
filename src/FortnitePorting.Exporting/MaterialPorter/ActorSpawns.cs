@@ -20,7 +20,10 @@ namespace FortnitePorting.Exporting.MaterialPorter;
 public static class ActorSpawns
 {
     // classes that draw nothing of their own in the world: abilities, effects, cues, sound volumes, UI, pickups, AI
-    private static readonly Regex NotDrawn = new(@"(^|_)(GA|GAB|GE|GEB|GC|GCN|GCNL|AGV|W|WBP|ABP|AnimBP|CamMod|CameraLens|Lens|Pickup|Indicator|Ability|Abilities|Cue|Sound|Audio|Quest|Mutator|Damage|AI|AIC|Controller|Widget|HUD|Volume|Tooltip|Marker|Ping|ItemDef|WID|AGID)(_|$)", RegexOptions.IgnoreCase);
+    private static readonly Regex NotDrawn = new(@"(^|_)(GA|GAB|GE|GEB|GC|GCN|GCNL|AGV|W|WBP|ABP|AnimBP|CamMod|CameraLens|Lens|LensEffect|Camera|Pickup|Indicator|Ability|Abilities|Cue|Sound|Audio|Quest|Mutator|Damage|AI|AIC|Controller|Widget|HUD|Volume|Tooltip|Marker|Ping|ItemDef|WID|AGID)(_|$)", RegexOptions.IgnoreCase);
+
+    /// <summary>Whether a class name says it draws nothing of its own (an ability, a cue, a widget...).</summary>
+    public static bool IsNotDrawn(string name) => NotDrawn.IsMatch(name);
 
     // spawn hops past the actor itself, and actors in all, before the walk stops
     public const int MostDepth = 2;
@@ -49,7 +52,7 @@ public static class ActorSpawns
                 foreach (var leaf in ItemEffects.Leaves(property.Tag))
                 {
                     if (found.Count >= MostActors) return found.Values.ToList();
-                    if (Class(leaf) is { } cls && !own.Contains(cls.GetPathName())) found.TryAdd(cls.GetPathName(), cls);
+                    if (Class(leaf) is { } cls && !own.Contains(cls.GetPathName()) && IsActor(cls)) found.TryAdd(cls.GetPathName(), cls);
                 }
         // variables typed to an actor class its graph spawns (the shield bubble core's SpawnedBGA: the dome)
         foreach (var c in chain)
@@ -57,9 +60,21 @@ public static class ActorSpawns
             {
                 if (found.Count >= MostActors) break;
                 var type = field switch { FClassProperty p => p.MetaClass, FObjectProperty p => p.PropertyClass, _ => null };
-                if (Class(type) is { } cls && !own.Contains(cls.GetPathName())) found.TryAdd(cls.GetPathName(), cls);
+                if (Class(type) is { } cls && !own.Contains(cls.GetPathName()) && IsActor(cls)) found.TryAdd(cls.GetPathName(), cls);
             }
         return found.Values.ToList();
+    }
+
+    // native parents of blueprints that aren't actors placed in the world (a projectile's sound component, its camera shake)
+    private static readonly Regex NotActor = new(@"Component|Camera|Sound|Audio|Modifier|Object$|Subsystem|Library|Data|Movement|Animation|Effect$", RegexOptions.IgnoreCase);
+
+    /// <summary>Whether a class is an actor in the world: its native parent isn't a component, a camera shake...</summary>
+    public static bool IsActor(UBlueprintGeneratedClass cls)
+    {
+        var native = cls.SuperStruct;
+        for (var i = 0; i < 12 && native?.ResolvedObject is { } parent && parent.Class?.Name.Text == "BlueprintGeneratedClass"; i++)
+            native = native.Load<UBlueprintGeneratedClass>()?.SuperStruct;
+        return native?.ResolvedObject?.Name.Text is not { } name || !NotActor.IsMatch(name);
     }
 
     // a value naming a blueprint class that may draw something; loaded only when its name passes

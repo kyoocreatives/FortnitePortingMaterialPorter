@@ -279,7 +279,12 @@ public partial class AssetLoader : ObservableObject
         }
 
         var manuallyDefinedAssets = ManuallyDefinedAssetsFactory?.Invoke() ?? [];
-        // MP: a loader listing assets unread lists the registry's that way too
+        // MP: a loader listing assets unread lists the registry's that way too; its indexes are read first (they add packages)
+        if (MPUnregistered is not null && MPBeforeListing is not null)
+        {
+            await MPBeforeListing(this);
+            LoadedAssets = 0;
+        }
         var unregistered = MPUnregistered?.Invoke(AssetDatas.Select(data => (data.PackageName.Text, data.AssetName.Text)).ToList()) ?? [];
         if (MPUnregistered is not null) AssetDatas.Clear();
         TotalAssets = AssetDatas.Count + unregistered.Count + manuallyDefinedAssets.Length + CustomAssets.Length;
@@ -372,7 +377,8 @@ public partial class AssetLoader : ObservableObject
 
         var lowResIconPath = MPIconPath?.Invoke(asset) ?? LowResIconHandler(asset);
         var highResIconPath = HighResIconHandler(asset);
-        if (lowResIconPath is null && highResIconPath is null)
+        var noIcon = lowResIconPath is null && highResIconPath is null;
+        if (noIcon && MPPlaceholderAssetPath is null)
             lowResIconPath = PlaceholderIconPath;
         
         var args = new AssetItemCreationArgs
@@ -380,6 +386,7 @@ public partial class AssetLoader : ObservableObject
             Object = asset,
             LowResIconPath = lowResIconPath,
             HighResIconPath = highResIconPath,
+            IconAssetPath = noIcon ? MPPlaceholderAssetPath : null,     // MP
             ID = asset.Name,
             DisplayName = displayName,
             Description = DescriptionHandler(asset) ?? "No Description.",

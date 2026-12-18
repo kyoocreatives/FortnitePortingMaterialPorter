@@ -26,6 +26,9 @@ public partial class AssetLoader
     /// <summary>Once every package's outline is read, before the items are made: for what needs them all (an owner found for one, given to its folder).</summary>
     public Action<IReadOnlyList<Unloaded.IOutline>>? MPOutlined;
 
+    /// <summary>The app's own icon (avares://) for items without one, in place of the game's placeholder texture.</summary>
+    public string? MPPlaceholderAssetPath;
+
     /// <summary>An item's icon path, where the asset's own data can't say (one listed unread).</summary>
     public Func<UObject, string?>? MPIconPath;
 
@@ -36,10 +39,6 @@ public partial class AssetLoader
     private async Task LoadUnregistered(IReadOnlyList<(string Package, string Name)> packages, CancellationToken token)
     {
         if (packages.Count == 0) return;
-        // it may count its own work on the tab's progress (an index rebuilt after a game update)
-        var (loaded, total) = (LoadedAssets, TotalAssets);
-        if (MPBeforeListing is not null) await MPBeforeListing(this);
-        (LoadedAssets, TotalAssets) = (loaded, total);
         int start = LoadedAssets, done = 0;
         var found = new System.Collections.Concurrent.ConcurrentBag<(string Package, string Name, string Class, Unloaded.IOutline Outline)>();
         await Parallel.ForEachAsync(packages, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2) },
