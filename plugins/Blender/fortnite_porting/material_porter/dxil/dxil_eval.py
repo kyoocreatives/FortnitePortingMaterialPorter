@@ -235,13 +235,16 @@ def _float(u):
 class Shader:
     """One run of a pixel (or vertex) shader. inputs(sem, row, col) gives a value for an input element."""
 
-    def __init__(self, text, inputs, material_floats, collections=(), stage="ps", notes=None, material_size=None):
+    def __init__(self, text, inputs, material_floats, collections=(), stage="ps", notes=None, material_size=None,
+                 scene_buffers=None):
         self.g = Graph()
         self.text = text
         self.inputs = inputs
         self.mb = material_floats
         self.collections = list(collections)
         self.stage = stage
+        # GPUScene buffers by register; the pixel shader's usual ones when the resource table didn't say
+        self.scene_buffers = scene_buffers or {0: "instance", 1: "primitive"}
         self.notes = notes if notes is not None else []
         self.blocks, self.order, self.dims, self.cb_sizes = parse(text)
         self.sig_in, self.sig_out = signature(text, "Input"), signature(text, "Output")
@@ -262,6 +265,54 @@ class Shader:
     # values ----------------------------------------------------------------------------------------
     def leaf(self, key, fake=0.0):
         return self.g.mk("leaf", key, fake=fake)
+
+    def derivative(self, x, axis):
+        """d x / d screen axis by the chain rule. The world position moves along two vectors in the face's plane per
+        pixel (leaves dpdx / dpdy, 1 cm long: the true normal is their cross product); every other input holds still.
+        A flat-shaded material's normalize(cross(ddx(p), ddy(p))) then gives the face's normal."""
+        memo = self.__dict__.setdefault("_deriv", {})
+        def d(e):
+            if not isinstance(e, E):
+                return 0.0
+            k = (id(e), axis)
+            if k in memo:
+                return memo[k][1]
+            r = rule(e)
+            memo[k] = (e, r)        # keeps e alive: ids stay unique
+            return r
+        def rule(e):
+            op, a = e.op, e.a
+            if op == "leaf":
+                return self.leaf((axis, a[0][1]), 0.0) if a[0][0] == "wp" else 0.0
+            if op in ("add", "sub"):
+                return self.op(op, d(a[0]), d(a[1]))
+            if op == "neg":
+                return self.op("neg", d(a[0]))
+            if op == "mul":
+                return self.op("add", self.op("mul", d(a[0]), a[1]), self.op("mul", a[0], d(a[1])))
+            if op == "mad":
+                return self.op("add", self.op("add", self.op("mul", d(a[0]), a[1]), self.op("mul", a[0], d(a[1]))), d(a[2]))
+            if op == "div":
+                return self.op("div", self.op("sub", self.op("mul", d(a[0]), a[1]), self.op("mul", a[0], d(a[1]))),
+                               self.op("mul", a[1], a[1]))
+            if op == "rsqrt":       # -x^-1.5 / 2
+                return self.op("mul", d(a[0]), self.op("mul", -0.5, self.op("mul", e, self.op("div", 1.0, a[0]))))
+            if op == "sqrt":
+                return self.op("div", d(a[0]), self.op("mul", 2.0, e))
+            if op == "sin":
+                return self.op("mul", d(a[0]), self.op("cos", a[0]))
+            if op == "cos":
+                return self.op("neg", self.op("mul", d(a[0]), self.op("sin", a[0])))
+            if op in ("frac", "sat"):
+                return d(a[0])
+            if op == "abs":
+                return self.op("mul", d(a[0]), self.op("sel", self.op("lt", a[0], 0.0), -1.0, 1.0))
+            if op in ("min", "max"):
+                return self.op("sel", self.op("lt" if op == "min" else "gt", a[0], a[1]), d(a[0]), d(a[1]))
+            if op == "sel":
+                return self.op("sel", a[0], d(a[1]), d(a[2]))
+            return 0.0          # steps, comparisons, texture reads: flat per pixel
+        return d(x)
 
     def op(self, name, *a):
         if all(not isinstance(x, E) for x in a):
@@ -400,13 +451,14 @@ class Shader:
         return out
 
     def raw(self, n, index, as_int):
-        """GPUScene: t0 instance data, t1 primitive data, a later raw buffer the instance payload (custom data)."""
+        """GPUScene: instance data, primitive data, or the instance payload (custom data), by register."""
         out = []
-        if n == 0:
+        role = self.scene_buffers.get(n, "payload")
+        if role == "instance":
             elem, inst = index >> TILE_LOG2, index & ((1 << TILE_LOG2) - 1)
             for c in range(4):
                 out.append(self._instance(elem % (TILE_STRIDE >> TILE_LOG2), c) if inst == 0 else 0.0)
-        elif n == 1:
+        elif role == "primitive":
             elem = index - PRIM_ID * PRIM_STRIDE
             for c in range(4):
                 out.append(self._primitive(elem, c))
@@ -709,8 +761,7 @@ class Shader:
                 if fn:
                     return self.put(dest, self.op(fn, x))
                 if opname in ("DerivCoarseX", "DerivCoarseY", "DerivFineX", "DerivFineY"):
-                    self.notes.append("screen derivatives read as 0")
-                    return self.put(dest, 0.0)
+                    return self.put(dest, self.derivative(x, "dpdx" if opname.endswith("X") else "dpdy"))
                 if opname in ("IsNaN", "IsInf"):
                     return self.put(dest, False)
                 if opname == "IsFinite":
@@ -808,6 +859,31 @@ ZERO_OK = ("PreViewTranslation", "PrevPreViewTranslation", "ViewTilePosition", "
            "RelativeWorldCameraOriginTO", "RelativeWorldViewOriginTO", "RelativePrevPreViewTranslation")
 
 
+def _mat_mul(a, b):
+    return [[sum(a[r][i] * b[i][c] for i in range(4)) for c in range(4)] for r in range(4)]
+
+
+def _stand_in_camera():
+    """UE's row-vector matrices for a camera with the fixed axes above (forward +X, right +Y, up +Z): 90 degree
+    field of view, 16:9, reversed-Z infinite projection, near plane 10 cm. A screen-space material then reads a
+    real projection instead of zeros (0 / 0 left NaN in its output)."""
+    to_view = [[0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+    from_view = [list(r) for r in zip(*to_view)]
+    proj = [[1.0, 0.0, 0.0, 0.0], [0.0, 1920.0 / 1080.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, NEAR_PLANE, 0.0]]
+    # its inverse: x / p00, y / p11, w from z
+    unproj = [[1.0, 0.0, 0.0, 0.0], [0.0, 1080.0 / 1920.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0 / NEAR_PLANE], [0.0, 0.0, 1.0, 0.0]]
+    clip = _mat_mul(to_view, proj)
+    return {"TranslatedWorldToView": to_view, "ViewToTranslatedWorld": from_view, "ViewToClip": proj,
+            "ViewToClipNoAA": proj, "ClipToView": unproj, "TranslatedWorldToClip": clip, "RelativeWorldToClip": clip,
+            "WorldToClip": clip, "PrevTranslatedWorldToClip": clip, "PrevViewToClip": proj, "PrevClipToView": unproj,
+            "ClipToTranslatedWorld": _mat_mul(unproj, from_view), "ClipToRelativeWorld": _mat_mul(unproj, from_view),
+            "PrevTranslatedWorldToView": to_view, "PrevViewToTranslatedWorld": from_view}
+
+
+NEAR_PLANE = 10.0
+CAMERA = _stand_in_camera()
+
+
 def view_value(sh, off, as_int):
     v44, v58 = _views()
     if off in EXTRA44:
@@ -839,6 +915,11 @@ def _view_member(sh, name, k):
         return v[k] if k < len(v) else 0.0
     if name in IDENTITY:
         return 1.0 if k // 4 == k % 4 else 0.0
+    if name in CAMERA:
+        sh.notes.append("camera read as a fixed stand-in")
+        return CAMERA[name][k // 4][k % 4]
+    if name == "NearPlane":
+        return NEAR_PLANE
     if any(name.startswith(z) for z in ZERO_OK):
         return 0.0
     if name in ("WorldCameraOrigin", "TranslatedWorldCameraOrigin", "WorldViewOrigin", "TranslatedWorldViewOrigin",

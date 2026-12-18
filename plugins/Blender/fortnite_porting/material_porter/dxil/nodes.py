@@ -2,6 +2,8 @@
 material's env (world position, UVs, vertex colour, custom data, time: the same nodes exact materials use).
 
 Every expression is one float: a Math node per operation, after the translator's constant folding and reuse."""
+import math
+
 from ..ue_graph.core import Val
 from .dxil_eval import E
 
@@ -25,7 +27,13 @@ class Builder:
             self.notes.append(text)
 
     def c(self, x):
-        return self.tr.const(float(x))
+        x = float(x)
+        if not math.isfinite(x):
+            # a value folded from a buffer read as zeros (0 / 0): Blender would carry the NaN to the pixel, black
+            if "a constant folded to NaN or infinity reads as 0" not in self.notes:
+                self.notes.append("a constant folded to NaN or infinity reads as 0")
+            x = 0.0
+        return self.tr.const(x)
 
     # ------------------------------------------------------------ values
     def val(self, x):
@@ -75,7 +83,8 @@ class Builder:
         if op == "exp2":
             return tr.math('POWER', self.c(2.0), a[0])
         if op == "log2":
-            return tr.math('LOGARITHM', a[0], self.c(2.0))
+            # Blender's log of 0 is 0, the GPU's -inf: pow(0, k) as exp2(k * log2(0)) would give 1, not 0
+            return tr.math('LOGARITHM', tr.math('MAXIMUM', a[0], self.c(1e-30)), self.c(2.0))
         if op == "le":
             return tr.math('SUBTRACT', self.c(1.0), tr.math('GREATER_THAN', a[0], a[1]))
         if op == "ge":
@@ -163,6 +172,14 @@ class Builder:
         n.inputs[0].default_value = d
         return self._ue_dir(n.outputs[0])
 
+    def _screen_steps(self):
+        """Two unit vectors in the face's plane (UE space) whose cross product is its true normal: the world
+        position's screen derivatives, up to the length of a pixel."""
+        tr = self.tr
+        n = self._ue_dir(self.env._geo().outputs["True Normal"])
+        u = tr.vmath('NORMALIZE', tr.vmath('CROSS_PRODUCT', n, tr.const((0.267, 0.535, 0.802), 3), out_w=3), out_w=3)
+        return u, tr.vmath('CROSS_PRODUCT', n, u, out_w=3)
+
     def _leaf(self, key):
         env, tr, kind = self.env, self.tr, key[0]
         if kind == "wp":
@@ -175,6 +192,8 @@ class Builder:
             return self._vec(("lpos",), lambda: env.local_position())[key[1]]
         if kind == "normal":
             return self._vec(("normal",), lambda: self._ue_dir(env._geo().outputs["Normal"]))[key[1]]
+        if kind in ("dpdx", "dpdy"):
+            return self._vec(("deriv", kind), lambda: self._screen_steps()[kind == "dpdy"])[key[1]]
         if kind == "tangent":
             def tangent():
                 n = tr.node("ShaderNodeTangent", "tangent", direction_type='UV_MAP')

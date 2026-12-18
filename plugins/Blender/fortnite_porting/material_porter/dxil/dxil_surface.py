@@ -10,7 +10,7 @@ class TInt(int):
     uv = None
 
 
-def _vertex_rows(vs_text, mb, collections, notes, material_size=None):
+def _vertex_rows(vs_text, mb, collections, notes, material_size=None, scene_buffers=None):
     """MATERIAL_TEXCOORD rows the vertex shader writes: {(row, col): value} over leaves uv / lpos / vcol."""
     def vin(sem, row, col):
         if sem == "BUFFER":         # (buffer slot, index)
@@ -24,7 +24,8 @@ def _vertex_rows(vs_text, mb, collections, notes, material_size=None):
             return sh.leaf(("lpos", col), 0.0) if sem == "ATTRIBUTE" and col < 3 and not seen.get("attr0done") else (1.0 if col == 3 else 0.0)
         return 0
     seen = {}
-    sh = Shader(vs_text, vin, mb, collections, stage="vs", notes=notes, material_size=material_size)
+    sh = Shader(vs_text, vin, mb, collections, stage="vs", notes=notes, material_size=material_size,
+                scene_buffers=scene_buffers)
     # the vertex position is ATTRIBUTE0; other attributes (packed tangents when not fetched) are left at 0
     first = min((i for i, n in sh.sig_in.items() if n == "ATTRIBUTE"), default=None)
 
@@ -67,7 +68,8 @@ def _vertex_rows(vs_text, mb, collections, notes, material_size=None):
     return {(r, c): v for (sid, r, c), v in sh.outputs.items() if sid == tc}
 
 
-def surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_model=None):
+def surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_model=None, scene_buffers=(None, None)):
+    """scene_buffers: (pixel, vertex) GPUScene registers from the resource tables (binds.scene_buffers)."""
     """{"base": [3], "metallic", "specular", "roughness", "normal": [3] (world, UE), "emissive": [3], "opacity",
     "ao", "unlit": bool, "forward": bool, "discard", "samples": [(slot, dim)], "notes": [...], "graph"}."""
     notes = []
@@ -77,7 +79,8 @@ def surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_m
     ps_sizes = parse(ps_text)[3]
     if vs_text:
         try:
-            rows = _vertex_rows(vs_text, mb, collections, notes, ps_sizes.get(max(ps_sizes)) if ps_sizes else None)
+            rows = _vertex_rows(vs_text, mb, collections, notes, ps_sizes.get(max(ps_sizes)) if ps_sizes else None,
+                                scene_buffers[1])
         except Unsupported as e:
             notes.append("vertex shader: %s (texcoords read as mesh UVs)" % e)
 
@@ -106,7 +109,7 @@ def surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_m
         if sem == "SV_PrimitiveID":
             return 0
         raise Unsupported("pixel shader input " + sem)
-    ps = Shader(ps_text, pin, mb, collections, stage="ps", notes=notes)
+    ps = Shader(ps_text, pin, mb, collections, stage="ps", notes=notes, scene_buffers=scene_buffers[0])
     ps.run()
     targets = sorted({sid for sid, n in ps.sig_out.items() if n == "SV_Target"})
     out = {(sid, c): v for (sid, r, c), v in ps.outputs.items()}

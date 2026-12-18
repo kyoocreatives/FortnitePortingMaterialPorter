@@ -6,11 +6,15 @@ resource tables); dxc disassembles them, dxil_surface evaluates the pixel shader
 scene (mesh inputs, the instance's parameters, the view's settings left as expressions or values), and nodes.py
 turns the result into Math nodes on the usual Principled assembly. Anything it can't follow (loops, lit
 translucency, no dxc) leaves the material to the rules-based fallback."""
+from . import binds
 from .dxil_eval import Unsupported
 
 # 1: GBuffer outputs of the base pass pixel shader as nodes
 # 2: the object's bounds, emissive capped
-REVISION = 2
+# 3: GPUScene buffers found by the resource table (the vertex shader's sit on other registers)
+# 4: a stand-in camera projection (screen-space materials read NaN from zeros)
+# 5: screen derivatives by the chain rule (flat-shaded normals), no NaN constants
+REVISION = 5
 # brighter than any island glow measured (crystals ~20): what passes is a pass texture read as 0
 EMISSIVE_MAX = 100.0
 
@@ -68,7 +72,8 @@ def surface_of(entry, app, notes):
     code = dict(code, _ps=ps)
     try:
         surf = surface(ps, vs, code.get("shader") or {}, entry.get("scalars") or {}, entry.get("vectors") or {},
-                       _collections(app, code))
+                       _collections(app, code),
+                       scene_buffers=(binds.scene_buffers(code.get("pixel_binds")), binds.scene_buffers(code.get("vertex_binds"))))
     except Unsupported as e:
         notes.append("compiled shader not followed: %s" % e)
         return None, None

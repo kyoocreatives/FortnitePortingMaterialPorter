@@ -14,6 +14,19 @@ def entries(stream):
     return [(v >> 24, (v >> 8) & 0xFFFF, v & 0xFF) for v in stream[start:] if v != END]
 
 
+# GPUScene buffers by their place in the Scene uniform buffer (the same in every shader; registers differ by stage)
+SCENE_RESOURCES = {3: "instance", 4: "payload", 5: "primitive"}
+
+
+def scene_buffers(binds):
+    """{t register: "instance" | "payload" | "primitive"} for the GPUScene buffers a shader reads, or None
+    when its resource table doesn't name the Scene buffer."""
+    scene = [int(b.split(":")[0]) for b in (binds or {}).get("Buffers") or [] if b.endswith(":Scene")]
+    if not scene:
+        return None
+    return {reg: SCENE_RESOURCES[res] for ub, res, reg in entries(binds.get("Srvs")) if ub == scene[0] and res in SCENE_RESOURCES}
+
+
 def material_textures(binds, hints, material_cb):
     """{t register: index into hints["textures"]} for the material uniform buffer's textures.
     Its layout has each texture parameter in hints order (by kind: 2D, cube, arrays, volume), then its sampler."""
