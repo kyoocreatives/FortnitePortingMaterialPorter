@@ -15,7 +15,12 @@ namespace FortnitePorting.MaterialPorter;
 /// <summary>A cooked master's compiled base pass shaders (DXIL containers), for the UE bridge to translate.</summary>
 public static class ShaderCode
 {
-    public sealed record BasePass(string Platform, string VertexFactory, string PixelType, byte[] Pixel, string VertexType, byte[] Vertex);
+    public sealed record BasePass(string Platform, string VertexFactory, string PixelType, byte[] Pixel, string VertexType, byte[] Vertex,
+        Binds PixelBinds = null, Binds VertexBinds = null);
+
+    /// <summary>A shader's global uniform buffers ("register:name") and where each of their textures, SRVs and samplers
+    /// is bound, from the code's resource table (token streams as UE writes them).</summary>
+    public sealed record Binds(string[] Buffers, uint[] Textures, uint[] Srvs, uint[] Samplers);
 
     static readonly object LibLock = new();
     static IFileProvider libProvider;
@@ -40,8 +45,40 @@ public static class ShaderCode
         if (ps.S == null) return null;
         var vs = shaders.FirstOrDefault(s => s.Type.StartsWith("TBasePassVS") && Policy(s.Type) == Policy(ps.Type));
         var code = CodeOf(provider, map);
-        return new BasePass(map.ShaderPlatform.ToString(), "FLocalVertexFactory", ps.Type, Container(code(ps.S.ResourceIndex)),
-            vs.Type, vs.S == null ? null : Container(code(vs.S.ResourceIndex)));
+        var psCode = code(ps.S.ResourceIndex);
+        var vsCode = vs.S == null ? null : code(vs.S.ResourceIndex);
+        return new BasePass(map.ShaderPlatform.ToString(), "FLocalVertexFactory", ps.Type, Container(psCode),
+            vs.Type, Container(vsCode), BindsOf(ps.S, psCode), vs.S == null ? null : BindsOf(vs.S, vsCode));
+    }
+
+    /// <summary>The resource table D3D shader code starts with (FShaderResourceTable), entries split into their fields.</summary>
+    public static Binds BindsOf(FShader shader, byte[] code)
+    {
+        if (code == null) return null;
+        try
+        {
+            var at = 0;
+            uint U() { var v = BitConverter.ToUInt32(code, at); at += 4; return v; }
+            // each map is a token stream: one offset per uniform buffer index (0: none), the entries
+            // (buffer index << 24 | resource index << 8 | register), an end token
+            uint[] List()
+            {
+                var raw = new uint[(int) U()];
+                for (var i = 0; i < raw.Length; i++) raw[i] = U();
+                return raw;
+            }
+            U();                        // ResourceTableBits
+            var srvs = List();
+            var samplers = List();
+            List();                     // UAVs
+            List();                     // layout hashes
+            var textures = List();
+            var structs = shader.UniformBufferParameterStructs ?? [];
+            var slots = shader.UniformBufferParameters ?? [];
+            var names = structs.Select((n, i) => (i < slots.Length ? slots[i].BaseIndex + ":" : "") + Name(n)).ToArray();
+            return new Binds(names, textures, srvs, samplers);
+        }
+        catch (Exception e) when (e is ArgumentException or IndexOutOfRangeException) { return null; }
     }
 
     /// <summary>A map's shader code by resource index: inline, or from the shader library its resource hash names.</summary>
