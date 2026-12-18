@@ -14,6 +14,9 @@ Materials
 - **Material Fixer** (same tab, also in the Shader Editor's sidebar): repairs FP materials in place
   and writes a report to the "FP Fixer Report" text (`operator/fixer/`).
 - **Prefer FP Shaders for Characters** and **Rim Light** (Blender settings > Materials).
+- **Post process materials** (domain PostProcess: Creative filters, gameplay screen materials, a day's look) export
+  without a mesh. The material is kept in the file, tagged `mp_domain`
+  (`material_porter/post_material.py`); Blender's renderers don't draw them.
 - **Max Texture Size** (Export Options > Blender > Texture) and textures kept compressed in GPU memory. On maps and
   prefabs **Size By Object** exports each texture only as large as the objects using it need, from UE's texture
   streaming data (`MaterialPorter/TextureSizes.cs`, plugin `material_porter/texture_sizes.py`).
@@ -35,7 +38,8 @@ Assets
 - **Animations tab** (Assets > Gameplay > Animations), filtered by what they're for, gender, body type and use
   (Locomotion, Combat, Skydiving...).
 - **Particle effects, played** (Assets > Gameplay > Effects): Niagara CPU emitters are replayed
-  over the scene's frames; GPU and stateless emitters are approximated.
+  over the scene's frames; GPU and stateless emitters are approximated. **Attach to Camera** (sidebar > Effect) plays one on the
+  scene camera as the game plays a screen (camera lens) effect (`material_porter/screen_effect.py`).
 - **Rocket Racing** cars and tracks; **LEGO** outfits, emotes, props and wildlife.
 
 Editor
