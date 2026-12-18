@@ -202,6 +202,13 @@ class Builder:
                                self.leaf(("objscale", 2)))
             row = tr.combine([self.leaf(("xform", key[1], c)) for c in range(3)])
             return tr.vmath('LENGTH', row)
+        if kind in ("lbmin", "lbmax", "pbmin", "pbmax"):
+            lo, hi = env.local_bounds() if kind[0] == "l" else env.preskinned_bounds()
+            return self._vec((kind,), lambda: hi if kind.endswith("max") else lo)[key[1]]
+        if kind == "objbounds":
+            # UE's ObjectBounds: the world box's half size, the object's box times its scale on that axis
+            half = tr.math('MULTIPLY', tr.math('SUBTRACT', self.leaf(("lbmax", key[1])), self.leaf(("lbmin", key[1]))), self.c(0.5))
+            return tr.math('MULTIPLY', half, self.leaf(("objscale", key[1])))
         if kind == "cpd":
             return env.primitive_data(self.c(0.0), key[1], 1)
         if kind == "pic":

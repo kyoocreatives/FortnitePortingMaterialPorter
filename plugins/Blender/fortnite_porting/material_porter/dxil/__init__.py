@@ -9,7 +9,10 @@ translucency, no dxc) leaves the material to the rules-based fallback."""
 from .dxil_eval import Unsupported
 
 # 1: GBuffer outputs of the base pass pixel shader as nodes
-REVISION = 1
+# 2: the object's bounds, emissive capped
+REVISION = 2
+# brighter than any island glow measured (crystals ~20): what passes is a pass texture read as 0
+EMISSIVE_MAX = 100.0
 
 
 def _paths(code, entry):
@@ -138,7 +141,10 @@ def build(entry, app, objects, env_cls, settings, keys):
         s["clip"] = 0.5
     em = a["EmissiveColor"]
     if not em.const:
-        a["EmissiveColor"] = tr.vmath('MAXIMUM', tr.as3(em), zero, out_w=3)
+        # at least 0 (UE's default); at most EMISSIVE_MAX: a value divided by a pass's texture read as 0 here
+        # (scene depth under water) runs to UE's 65504 cap
+        em = tr.vmath('MAXIMUM', tr.as3(em), zero, out_w=3)
+        a["EmissiveColor"] = tr.vmath('MINIMUM', em, tr.const((EMISSIVE_MAX,) * 3, 3), out_w=3)
     assemble(tr, mat, a, s)
     merge_duplicates(nt, {})
     if LAZY_LAYOUT:

@@ -448,16 +448,20 @@ class Shader:
             return 0.0
         if elem == 23:                          # NonUniformScale, max
             return self.leaf(("objscale", c), 1.0) if c < 3 else self.leaf(("objscale", 3), 1.0)
-        if elem == 17:                          # InvNonUniformScale
-            return self.op("div", 1.0, self.leaf(("objscale", c), 1.0)) if c < 3 else 0.0
-        if elem in (24, 26):
-            return -50.0 if c < 3 else 0.0
-        if elem in (25, 27):
-            return 50.0 if c < 3 else 0.0
-        if elem == 28:
-            return 0.0 if c < 3 else _float(PAYLOAD_OFFSET)
-        if elem == 29:
-            return 50.0 if c < 3 else _float(PAYLOAD_STRIDE)
+        if elem == 17:                          # InvNonUniformScale, ObjectBounds.x
+            return self.op("div", 1.0, self.leaf(("objscale", c), 1.0)) if c < 3 else self.leaf(("objbounds", 0), 50.0)
+        if 24 <= elem <= 27:                    # PreSkinnedLocalBounds, LocalObjectBounds: min, max
+            if c == 3:                          # ObjectBounds.y, .z (the world box's half size)
+                return self.leaf(("objbounds", elem - 25), 50.0) if elem >= 26 else 0.0
+            return self.leaf((("pbmin", "pbmax", "lbmin", "lbmax")[elem - 24], c), -50.0 if elem % 2 == 0 else 50.0)
+        if elem == 28:                          # InstanceLocalBounds centre: the mesh's box
+            if c == 3:
+                return _float(PAYLOAD_OFFSET)
+            return self.op("mul", self.op("add", self.leaf(("lbmin", c), -50.0), self.leaf(("lbmax", c), 50.0)), 0.5)
+        if elem == 29:                          # and extent
+            if c == 3:
+                return _float(PAYLOAD_STRIDE)
+            return self.op("mul", self.op("sub", self.leaf(("lbmax", c), 50.0), self.leaf(("lbmin", c), -50.0)), 0.5)
         if 35 <= elem < 44:
             return self.leaf(("cpd", (elem - 35) * 4 + c), 0.0)
         return 0.0
