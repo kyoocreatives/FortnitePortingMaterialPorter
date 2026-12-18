@@ -34,7 +34,7 @@ public static class TimeOfDay
 
     static bool IsActor(string name) =>
         (name.StartsWith("DSA_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("BP_DaySequence_", StringComparison.OrdinalIgnoreCase))
-        && !name.EndsWith("_Parent", StringComparison.OrdinalIgnoreCase);
+        && !name.EndsWith("_Parent", StringComparison.OrdinalIgnoreCase) && !name.EndsWith("_UtilityMacros", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The time of day managers before day sequences (Chapters 1 to 3: TODM_*), but test and disabled ones.</summary>
     static bool IsLegacy(string name) =>
@@ -91,6 +91,27 @@ public static class TimeOfDay
     public static UBlueprintGeneratedClass? ActorFor(UObject collection, IFileProvider provider)
     {
         var path = collection.GetPathName();
+        // the Blueprint that plays it, where one does under another name (Chapter 4's BP_Asteria_DaySequence): its
+        // components are the ones the sequences bind (PostProcess_01...)
+        foreach (var file in provider.Files.Keys)
+        {
+            if (!file.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".o.uasset", StringComparison.OrdinalIgnoreCase)) continue;
+            var name = file[(file.LastIndexOf('/') + 1)..^".uasset".Length];
+            if (!Regex.IsMatch(name, "^(BP|UEFN)_.*(DaySequence|TODM)", RegexOptions.IgnoreCase)) continue;
+            var package = Effects.MountPath(file[..^".uasset".Length]);
+            try
+            {
+                foreach (var export in provider.LoadPackage(package).GetExports())
+                    if (export.Name.StartsWith("Default__") && export.TryGetValue(out UObject[] used, "DaySequenceCollections")
+                        && used.Any(c => c is not null && c.GetPathName().Equals(path, StringComparison.OrdinalIgnoreCase))
+                        && provider.LoadPackageObject(package + "." + name + "_C") is UBlueprintGeneratedClass player)
+                        return player;
+            }
+            catch (Exception)
+            {
+                // not an actor that reads
+            }
+        }
         var candidates = path.Contains("/Juno", StringComparison.OrdinalIgnoreCase)
             ? collection.Name.Contains("Sprout", StringComparison.OrdinalIgnoreCase)
                 ? new[] { "BP_DaySequence_Sprout", "BP_DaySequence_Juno" }
