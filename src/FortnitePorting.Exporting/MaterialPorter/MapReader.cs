@@ -299,6 +299,8 @@ public sealed class MapReader
         }
         if (SkipActorPrefixes.Any(p => type.StartsWith(p, StringComparison.Ordinal) || actor.Name.StartsWith(p, StringComparison.Ordinal))) { scan.Skip("devices"); return; }
         var hidden = ctx.Hidden || Prop(actor, "bHidden", false);
+        // a water body whose body component is switched off draws no water in the game (frozen lakes): hidden as a whole
+        if (!hidden && ctx.Components(actor.Name).Any(c => WaterKind(c.ExportType) != null && !Prop(c, "bVisible", true))) hidden = true;
         if (hidden && !options.Hidden) { scan.Skip("hidden actors"); return; }
         // a zipline's cable is laid between its poles at run time (its saved root sits at the origin)
         if (type.Contains("ZipLine_Spline", StringComparison.OrdinalIgnoreCase)) { scan.Skip("ziplines (laid when the game runs)"); return; }
