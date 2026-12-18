@@ -448,6 +448,27 @@ class FPMP_PT_Exact(bpy.types.Panel):
         layout.prop(context.scene, "fpmp_animated_materials")
 
 
+class FPMP_OT_EffectToCamera(bpy.types.Operator):
+    """Play the active effect on the scene camera, as the game plays a screen (camera lens) effect; again to detach"""
+    bl_idname = "fpmp.effect_to_camera"
+    bl_label = "Attach to Camera"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return _effect_root(context.active_object) is not None and context.scene.camera is not None
+
+    def execute(self, context):
+        from ..material_porter import screen_effect
+        root = _effect_root(context.active_object)
+        if root is not None:   # an effect of its own, not one a mesh holds (a pickaxe's trail stays on it)
+            if screen_effect.on_camera(root):
+                screen_effect.detach(root)
+            else:
+                screen_effect.attach(root, context.scene.camera)
+        return {'FINISHED'}
+
+
 class FPMP_PT_Effect(bpy.types.Panel):
     """The active effect's replay: again over the frame range or on a character, and its timing"""
     bl_label = "Effect"
@@ -465,6 +486,10 @@ class FPMP_PT_Effect(bpy.types.Panel):
         col = self.layout.column(align=True)
         col.operator(FPMP_OT_ReplayEffect.bl_idname, icon='PLAY')
         roots = _effect_roots(context.active_object)
+        from ..material_porter import screen_effect
+        on = any(screen_effect.on_camera(r) for r in roots)
+        col.operator(FPMP_OT_EffectToCamera.bl_idname, icon='OUTLINER_OB_CAMERA', depress=on,
+                     text="On Camera" if on else "Attach to Camera")
         for root in roots:
             col.prop(root, "fpmp_effect_offset", text="Offset" if len(roots) == 1 else root.name)
 
@@ -585,7 +610,7 @@ def _set_animated(scene, on):
     material_time.set_animated(on, scene)
 
 
-classes = (FPMP_OT_ConvertExact, FPMP_OT_RemoveWrap, FPMP_OT_ReplayEffect, FPMP_OT_MaterialAnimation, FPMP_OT_BakeRVT, FPMP_OT_RoadFromCurve, FPMP_OT_RestoreLandscape, FPMP_PT_Effect, FPMP_PT_EffectControls, FPMP_PT_Exact, FPMP_OT_CreatureRig, FPMP_OT_OfficialRig, FPMP_OT_VehicleRig, FPMP_OT_LegoRig,
+classes = (FPMP_OT_ConvertExact, FPMP_OT_RemoveWrap, FPMP_OT_ReplayEffect, FPMP_OT_EffectToCamera, FPMP_OT_MaterialAnimation, FPMP_OT_BakeRVT, FPMP_OT_RoadFromCurve, FPMP_OT_RestoreLandscape, FPMP_PT_Effect, FPMP_PT_EffectControls, FPMP_PT_Exact, FPMP_OT_CreatureRig, FPMP_OT_OfficialRig, FPMP_OT_VehicleRig, FPMP_OT_LegoRig,
            FPMP_OT_AddShellFur, FPMP_OT_RemoveShellFur, FPMP_PT_ShellFur)
 
 
