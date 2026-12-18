@@ -1,7 +1,8 @@
 """Water bodies: a level's lakes, oceans and rivers (Exports[0]["Waters"]) as the game's Water plugin has them. Each becomes a
 curve along the game's spline, without bevel (Blender's renders draw nothing of it; the game's surface mesh stays the water
 there). With the UE bridge add-on enabled the curve is its water body: kind, waves, a river's width and depth, the game's
-underwater post material. UE then draws the water with its shore, waves and underwater look, so the actor's surface mesh is
+underwater post material, its surface material's shading values (Shading: absorption, scattering, albedo; the bridge sets them
+on UE's water material). UE then draws the water with its shore, waves and underwater look, so the actor's surface mesh is
 left out of UE (Build in UE off) and stays in Blender's renders."""
 import json
 import time
@@ -62,6 +63,8 @@ def _bridge_body(ob, entry, widest, scale):
         if depths:
             g.river_depth = sum(depths) / len(depths) * scale
     g.wave_height = float(entry.get("WaveHeight") or 0.0) * scale
+    if entry.get("Shading") and hasattr(g, "water_clarity"):
+        g.water_clarity = 1.0       # the game's absorption as it is; Clarity scales it
     g.underwater = bool(entry.get("Underwater", True))
     um = entry.get("UnderwaterMaterial") or {}
     if um.get("Path"):
@@ -88,7 +91,7 @@ def import_waters(context, waters):
             data, widest = _curve("Water " + name, entry, scale)
             ob = bpy.data.objects.new("Water " + name, data)
             context.collection.objects.link(ob)
-            ob[KEY] = json.dumps({k: entry.get(k) for k in ("Kind", "WaterMaterial", "UnderwaterMaterial", "UnderwaterSettings")})
+            ob[KEY] = json.dumps({k: entry.get(k) for k in ("Kind", "WaterMaterial", "UnderwaterMaterial", "UnderwaterSettings", "Shading")})
             ob["mp_actor"] = name
             if entry.get("MPHidden"):
                 ob["mp_hidden"] = 1.0

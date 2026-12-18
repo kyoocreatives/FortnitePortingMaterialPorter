@@ -206,6 +206,8 @@ public sealed class MapWater
     /// <summary>The underwater post process material: Path, Base (root material); null for none.</summary>
     public Dictionary<string, object> UnderwaterMaterial { get; init; }
     public Newtonsoft.Json.Linq.JObject UnderwaterSettings { get; init; }
+    /// <summary>The surface material's shading values (Absorption, Scattering, Water Albedo...: float or RGBA), overrides over the master's defaults.</summary>
+    public Dictionary<string, object> Shading { get; init; }
     public bool Hidden { get; init; }
     public string Layer { get; init; }
 }

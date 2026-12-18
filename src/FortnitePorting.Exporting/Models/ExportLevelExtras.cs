@@ -39,6 +39,9 @@ public record ExportWater : ExportObject
     /// <summary>The underwater post process material: Path, Base (root material).</summary>
     public Dictionary<string, object>? UnderwaterMaterial;
     public Newtonsoft.Json.Linq.JObject? UnderwaterSettings;
+    /// <summary>The surface material's shading values (Absorption, Scattering, Water Albedo...: float or RGBA), the chain's overrides over the master's defaults.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public Dictionary<string, object>? Shading;
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
     public bool? MPHidden;
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]

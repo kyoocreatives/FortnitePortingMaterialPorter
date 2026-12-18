@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Numerics;
 using global::CUE4Parse.UE4.Assets.Exports;
 using global::CUE4Parse.UE4.Assets.Exports.Component.StaticMesh;
+using global::CUE4Parse.UE4.Assets.Exports.Material;
 using global::CUE4Parse.UE4.Objects.Core.Math;
 using global::CUE4Parse.UE4.Objects.Core.Misc;
 using global::CUE4Parse.UE4.Assets.Exports.Actor;
@@ -12,6 +13,7 @@ using global::CUE4Parse.UE4.Objects.Engine;
 using global::CUE4Parse.UE4.Objects.UObject;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using FortnitePorting.CUE4Parse.Extensions;
 
 namespace FortnitePorting.Exporting.MaterialPorter;
 
@@ -735,8 +737,58 @@ public sealed class MapReader
             Underwater = settings?.GetOrDefault("bEnabled", true) ?? true,
             UnderwaterMaterial = PostSettings.Material(RefChain(body, "UnderwaterPostProcessMaterial")),
             UnderwaterSettings = inner != null ? PostSettings.Read(inner).Settings : null,
+            Shading = WaterShading(waterMaterial),
             Hidden = hidden, Layer = Layer,
         });
+    }
+
+    /// <summary>
+    /// The water masters' values a body's colour comes from: Absorption (distance rgb x a), Scattering (rgb x a / 100), the phase
+    /// Anisotropy, the surface's albedo (Water Albedo; BaseColor in M_Water_Ocean_02_NewModel), Specular and Roughness.
+    /// </summary>
+    static readonly HashSet<string> WaterShadingNames = ["Absorption", "Scattering", "Anisotropy", "Water Albedo", "BaseColor", "Specular", "Roughness"];
+    readonly ConcurrentDictionary<string, Lazy<Dictionary<string, object>>> waterShading = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A water material's shading values: the instance chain's overrides (child first), then the master's cooked defaults.</summary>
+    Dictionary<string, object> WaterShading(string path) => path == null ? null
+        : waterShading.GetOrAdd(path, p => new Lazy<Dictionary<string, object>>(() =>
+        {
+            try { return ReadWaterShading(p); }
+            catch { return null; }
+        })).Value;
+
+    Dictionary<string, object> ReadWaterShading(string path)
+    {
+        var values = new Dictionary<string, object>();
+        var cur = game.Provider.LoadPackageObject(path) as UUnrealMaterial;
+        for (var guard = 0; cur != null && guard < 12; guard++)
+        {
+            if (cur is UMaterialInstance mi)
+            {
+                var mic = mi as UMaterialInstanceConstant;
+                foreach (var sp in mic?.ScalarParameterValues ?? [])
+                    if (WaterShadingNames.Contains(sp.Name)) values.TryAdd(sp.Name, sp.ParameterValue);
+                foreach (var vp in mic?.VectorParameterValues ?? [])
+                    if (WaterShadingNames.Contains(vp.Name) && vp.ParameterValue is { } c) values.TryAdd(vp.Name, new[] { c.R, c.G, c.B, c.A });
+                cur = mi.Parent?.LoadOrDefault<UUnrealMaterial>();
+                continue;
+            }
+            if (cur is UMaterial um && um.CachedExpressionData is { } ced && JToken.Parse(JsonConvert.SerializeObject(ced, Ser)) is JObject ce)
+            {
+                JArray Names(int type) => ce[type == 0 ? "RuntimeEntries" : $"RuntimeEntries[{type}]"]?["ParameterInfoSet"] as JArray ?? [];
+                var sv = ce["ScalarValues"] as JArray ?? [];
+                var vv = ce["VectorValues"] as JArray ?? [];
+                var n = Names(0);
+                for (var i = 0; i < n.Count && i < sv.Count; i++)
+                    if ((string)n[i]["Name"] is { } name && WaterShadingNames.Contains(name)) values.TryAdd(name, (float)sv[i]);
+                n = Names(1);
+                for (var i = 0; i < n.Count && i < vv.Count; i++)
+                    if ((string)n[i]["Name"] is { } name && WaterShadingNames.Contains(name) && vv[i] is JObject v)
+                        values.TryAdd(name, new[] { (float?)v["R"] ?? 0, (float?)v["G"] ?? 0, (float?)v["B"] ?? 0, (float?)v["A"] ?? 1 });
+            }
+            break;
+        }
+        return values.Count > 0 ? values : null;
     }
 
     static string WaterKind(string type) =>

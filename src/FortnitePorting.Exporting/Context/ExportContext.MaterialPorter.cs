@@ -483,7 +483,7 @@ public partial class ExportContext
         {
             Name = w.Name, Kind = w.Kind, Points = w.Points.Select(V).ToList(), Arrive = w.Arrive.Select(V).ToList(), Leave = w.Leave.Select(V).ToList(),
             Widths = w.Widths, Depths = w.Depths, WaveHeight = w.WaveHeight, WaterMaterial = w.WaterMaterial,
-            Underwater = w.Underwater, UnderwaterMaterial = w.UnderwaterMaterial, UnderwaterSettings = w.UnderwaterSettings,
+            Underwater = w.Underwater, UnderwaterMaterial = w.UnderwaterMaterial, UnderwaterSettings = w.UnderwaterSettings, Shading = w.Shading,
             MPHidden = w.Hidden ? true : null, MPLayer = w.Layer,
         };
     }
