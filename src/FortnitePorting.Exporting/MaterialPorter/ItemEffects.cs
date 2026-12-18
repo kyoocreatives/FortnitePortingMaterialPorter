@@ -61,10 +61,17 @@ public static class ItemEffects
             Scan(item, item.Name, cues, holders);
             var actor = item.GetOrDefault<UObject?>("WeaponActorClass") ?? item.GetDataListItem<UObject?>("WeaponActorClass");
             Collect(actor as UBlueprintGeneratedClass, false, found, cues, holders);
-            var projectile = item.GetOrDefault<FSoftObjectPath>("ProjectileTemplate");
-            if (!Effects.Named(projectile.AssetPathName)) projectile = item.GetDataListItem<FSoftObjectPath>("ProjectileTemplate");
-            if (Effects.Named(projectile.AssetPathName) && projectile.TryLoad(out UObject? thrown))
-                Collect(thrown as UBlueprintGeneratedClass, true, found, cues, holders);
+            if (Projectile(item) is { } thrown)
+            {
+                Collect(thrown, true, found, cues, holders);
+                // what it deploys (a shield bubble's core, then its dome) plays its own effects
+                var deploys = ActorSpawns.Spawned(ActorSpawns.Chain(thrown));
+                for (var i = 0; i < deploys.Count && i < ActorSpawns.MostActors; i++)
+                {
+                    Collect(deploys[i], false, found, cues, holders);
+                    if (i < 4) deploys.AddRange(ActorSpawns.Spawned(ActorSpawns.Chain(deploys[i])).Where(d => !deploys.Contains(d) && d != thrown));
+                }
+            }
             // abilities and gameplay effects: only their cue tags (one hop: a GE an ability applies)
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < holders.Count && i < 24; i++)
@@ -79,6 +86,14 @@ public static class ItemEffects
             Failures.Note("item effects", item.Name, e);
         }
         return found.DistinctBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>The item's projectile class (a grenade, a thrown shield bubble), or null.</summary>
+    public static UBlueprintGeneratedClass? Projectile(UObject item)
+    {
+        var projectile = item.GetOrDefault<FSoftObjectPath>("ProjectileTemplate");
+        if (!Effects.Named(projectile.AssetPathName)) projectile = item.GetDataListItem<FSoftObjectPath>("ProjectileTemplate");
+        return Effects.Named(projectile.AssetPathName) && projectile.TryLoad(out UObject? thrown) ? thrown as UBlueprintGeneratedClass : null;
     }
 
     private static List<UBlueprintGeneratedClass> Chain(UBlueprintGeneratedClass start, int most)
@@ -194,7 +209,7 @@ public static class ItemEffects
     }
 
     /// <summary>A property's values, down through structs, arrays, sets, maps and tag containers.</summary>
-    private static IEnumerable<object> Leaves(object? value, int depth = 0)
+    internal static IEnumerable<object> Leaves(object? value, int depth = 0)
     {
         if (value is null || depth > 10) yield break;
         IEnumerable<object?> inner = value switch

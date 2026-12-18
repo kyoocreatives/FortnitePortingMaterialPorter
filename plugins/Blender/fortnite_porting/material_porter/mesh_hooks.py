@@ -392,6 +392,15 @@ def finish_empty(ctx, mesh, empty_object, imported_children):
     # owner's private overlay module, absent elsewhere)
     from . import effects
     effects.finish(ctx, mesh, empty_object)
+    if mesh.get("MPPostSettings"):     # its grading, bloom and exposure overrides, by UE name, for the UE bridge
+        empty_object["mp_post_settings"] = json.dumps(mesh["MPPostSettings"])
+    if mesh.get("MPPostMaterials"):     # an actor's post process (inside the storm): onto the scene's list
+        from .post_material import import_post_materials
+        try:
+            import_post_materials(ctx, mesh["MPPostMaterials"])
+        except Exception as e:     # never fails an import
+            from ..logger import Log
+            Log.warn(f"{empty_object.name}: post process materials not added ({e})")
     if mesh.get("MPTimeOfDay"):
         try:
             from . import sky
