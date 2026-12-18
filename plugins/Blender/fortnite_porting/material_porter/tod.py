@@ -105,7 +105,17 @@ def _sequence(seq, out):
             for s in tp.get("Sections", []):
                 sec = at(s)
                 sp = sec.get("Properties", {})
-                if kind == "MovieScene3DTransformTrack":
+                if kind == "MovieScenePrimitiveMaterialTrack":
+                    # a material swap (Asteria, Ch4 UEFN, Del Mar domes): the section's material, constant over the day
+                    mc = sp.get("MaterialChannel") or {}
+                    vals = [v for v in (mc.get("Values") or []) if isinstance(v, dict)]
+                    ref = ((vals[0] if vals else mc.get("DefaultValue")) or {}).get("HardPtr")
+                    if isinstance(ref, dict) and ref.get("ObjectPath"):
+                        mats = out["components"].setdefault(owner, {}).setdefault("OverrideMaterials", [])
+                        idx = int(info.get("MaterialSlotIndex", 0))
+                        mats.extend([None] * (idx + 1 - len(mats)))
+                        mats[idx] = ref
+                elif kind == "MovieScene3DTransformTrack":
                     if owner == "SunRoot":
                         out["sun"]["root_roll"] = _channel(sp.get("Rotation") or {}, per_hour)
                         out["sun"]["root_pitch"] = _channel(sp.get("Rotation[1]") or {}, per_hour)
