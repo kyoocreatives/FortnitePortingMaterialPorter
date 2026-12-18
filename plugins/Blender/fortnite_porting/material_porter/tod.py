@@ -11,7 +11,11 @@ wins), each package as CUE4Parse writes its exports. Out of them (`parse`):
                 the volumetric cloud's (VolumetricCloud)
     collections "<collection path>" -> {"<parameter>": channels}: material parameter collections
     sun         root_roll / root_pitch / root_yaw (SunRoot), sun_angle (the actor's SunAngle)
-    components  the actor's components' properties, child over parent ("SkyAtmosphere", "Sun", ...)
+    components  the actor's components' properties, child over parent ("SkyAtmosphere", "Sun", ...),
+                plus the switches and asset swaps the sequences hold over the day
+    types       component -> its class ("DirectionalLightComponent"); parents: a construction script
+                component -> the one it hangs under; rotations: a component other than SunRoot turned
+                over the day -> roll, pitch, yaw channels
     actor       the class default object's own properties, child over parent
 
 A channel is {"keys": [[hour, value, interp, arrive, leave]...], "default"}: interp 0 linear,
@@ -111,6 +115,13 @@ def _sequence(seq, out):
                     bc = sp.get("BoolCurve") or {}
                     vals = bc.get("Values") or [bc.get("DefaultValue", False)]
                     out["components"].setdefault(owner, {})[prop] = bool(vals[0])
+                elif kind == "MovieSceneObjectPropertyTrack" and prop:
+                    # an asset swap held over the day (LEGO caves key their sky light's cubemap): its first key
+                    oc = sp.get("ObjectChannel") or {}
+                    vals = [v for v in (oc.get("Values") or []) if isinstance(v, dict)]
+                    ref = ((vals[0] if vals else oc.get("DefaultValue")) or {}).get("HardPtr")
+                    if isinstance(ref, dict) and ref.get("ObjectPath"):
+                        out["components"].setdefault(owner, {})[prop] = ref
                 elif kind == "MovieScenePrimitiveMaterialTrack":
                     # a material swap (Asteria, Ch4 UEFN, Del Mar domes): the section's material, constant over the day
                     mc = sp.get("MaterialChannel") or {}
@@ -126,6 +137,10 @@ def _sequence(seq, out):
                         out["sun"]["root_roll"] = _channel(sp.get("Rotation") or {}, per_hour)
                         out["sun"]["root_pitch"] = _channel(sp.get("Rotation[1]") or {}, per_hour)
                         out["sun"]["root_yaw"] = _channel(sp.get("Rotation[2]") or {}, per_hour)
+                    else:
+                        # another component turned over the day (LEGO Sprout's moon): roll, pitch, yaw
+                        out.setdefault("rotations", {})[owner] = [
+                            _channel(sp.get(k) or {}, per_hour) for k in ("Rotation", "Rotation[1]", "Rotation[2]")]
                 elif prop == "SunAngle" and "FloatCurve" in sp:
                     out["sun"]["sun_angle"] = _channel(sp["FloatCurve"], per_hour)
                 elif prop and "RedCurve" in sp:
@@ -151,8 +166,8 @@ def _component_name(name):
 
 def parse(node):
     """The day's data out of the export's MPTimeOfDay node."""
-    out = {"name": node.get("Name") or "Time of Day", "actor": {}, "components": {}, "tracks": {},
-           "material": {}, "collections": {}, "sun": {}}
+    out = {"name": node.get("Name") or "Time of Day", "actor": {}, "components": {}, "types": {}, "parents": {},
+           "tracks": {}, "material": {}, "collections": {}, "sun": {}}
     # the classes, parent first: a child's values over its parent's
     for exports in reversed(node.get("Actors") or []):
         for x in exports:
@@ -164,7 +179,12 @@ def parse(node):
             if str(x.get("Name", "")).startswith("Default__"):
                 _deep_update(out["actor"], props)
             elif x.get("Type", "").endswith("Component") and x.get("Name"):
-                _deep_update(out["components"].setdefault(_component_name(x["Name"]), {}), props)
+                name = _component_name(x["Name"])
+                _deep_update(out["components"].setdefault(name, {}), props)
+                out["types"][name] = x["Type"]
+            elif x.get("Type") == "SCS_Node" and props.get("InternalVariableName") and props.get("ParentComponentOrVariableName"):
+                # what a construction script component hangs under (Ch8's SunOnAtmosphere under SunRoot)
+                out["parents"][props["InternalVariableName"]] = props["ParentComponentOrVariableName"]
     for seq in sorted(node.get("Sequences") or [], key=lambda s: s.get("Bias", 0)):
         _sequence(seq.get("Exports") or [], out)
     if not node.get("Sequences") and "LightAndFogPhaseSettings" in out["actor"]:
