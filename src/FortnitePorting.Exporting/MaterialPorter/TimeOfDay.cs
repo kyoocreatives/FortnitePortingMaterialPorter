@@ -256,6 +256,33 @@ public static class TimeOfDay
 
     public static string ComponentName(UObject component) => Key(component);
 
+    const string GenericActor = "/Game/TimeOfDay/TODM_Sequence/Blueprint/BP_DaySequence.BP_DaySequence_C";
+
+    /// <summary>
+    /// A dome for an actor whose SkyDome has no mesh of its own (BP_TODM, which plays Chapter 4's, UEFN's and Del Mar's
+    /// collections lone: the mesh is the native class's, not in its packages): BP_DaySequence's SkyDome, the generic
+    /// day's dome, so the sequences' dome material swaps draw on something. Null when the actor has its own.
+    /// </summary>
+    public static UStaticMeshComponent? FallbackDome(UBlueprintGeneratedClass cls, IFileProvider provider)
+    {
+        var hasDome = false;
+        foreach (var bp in Chain(cls))
+            foreach (var component in ClassComponents(bp))
+                if (Key(component).Equals("SkyDome", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (component is UStaticMeshComponent mesh && mesh.GetStaticMesh() is { IsNull: false }) return null;
+                    hasDome = true;
+                }
+        if (!hasDome || provider.LoadPackageObject(GenericActor) is not UBlueprintGeneratedClass generic) return null;
+        return Components(generic).FirstOrDefault(c => Key(c).Equals("SkyDome", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Whether the node's sequences swap a component's material (the dome's, on the collections played by BP_TODM).</summary>
+    public static bool SwapsMaterial(Dictionary<string, object>? node) =>
+        node is not null && node.TryGetValue("Sequences", out var sequences) && sequences is List<object> list && list.OfType<Dictionary<string, object>>()
+            .Any(s => s.TryGetValue("Exports", out var e) && e is JToken exports
+                      && exports.Children().Any(x => (string?) x["Type"] == "MovieScenePrimitiveMaterialTrack"));
+
     /// <summary>
     /// What the plugin builds the day from: Name; Actors, the class chain's packages (child first);
     /// Sequences, each sequence the actor's collections play without a condition (scalability ones

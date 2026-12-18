@@ -61,6 +61,10 @@ public partial class MeshExport
                     exported.OverrideMaterials.AddIfNotNull(Context.Material(inherited, slot));
             root.Children.Add(exported);
         }
+        // a day that swaps the dome's material on an actor without a dome mesh: the generic dome to draw it on
+        if (TimeOfDay.SwapsMaterial(root.MPTimeOfDay) && TimeOfDay.FallbackDome(actorClass, Context.Meta.Provider.Provider) is { } dome
+            && Context.MeshComponent(dome) is { } domeMesh)
+            root.Children.Add(domeMesh);
         Meshes.Add(root);
     }
 }
