@@ -34,7 +34,8 @@ public static class GameplayActors
         foreach (var package in owned) Add(package);
         foreach (var path in provider.Files.Keys)
         {
-            if (!path.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".o.uasset", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!path.StartsWith("FortniteGame/", StringComparison.OrdinalIgnoreCase) || !path.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".o.uasset", StringComparison.OrdinalIgnoreCase)) continue;     // the game's, not the engine's tools
             var name = path[(path.LastIndexOf('/') + 1)..^".uasset".Length];
             if (!Prefixes.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) || ActorSpawns.IsNotDrawn(name)) continue;
             if (SkippedRoots.Any(r => path.Contains(r, StringComparison.OrdinalIgnoreCase))) continue;
@@ -96,6 +97,10 @@ public static class GameplayActors
                 else if (type == "ChildActorComponent") children++;
             }
             return new Outline(found, meshes, effects, lights, children);
+        }
+        catch (KeyNotFoundException)
+        {
+            return null;     // a plugin's file the game doesn't mount (a Creative device's leftovers): nothing to list
         }
         catch (Exception e)
         {
