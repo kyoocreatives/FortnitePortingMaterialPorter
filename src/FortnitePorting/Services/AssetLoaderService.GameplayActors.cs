@@ -26,22 +26,22 @@ public partial class AssetLoaderService
         new()
         {
             Name = "Storm", Description = "The Battle Royale storm: wall, top rim, lower sheet and rain, with the outside-the-zone screen grading.",
-            AssetPath = "FortniteGame/Content/Athena/SafeZone/SafeZoneIndicator", IconPath = StormIcon,
+            AssetPath = "FortniteGame/Content/Athena/SafeZone/SafeZoneIndicator.SafeZoneIndicator_C", IconPath = StormIcon,
         },
         new()
         {
             Name = "Storm (Classic)", Description = "The older storm actor: cloud quads, rings and the inside-storm screen mesh and post process.",
-            AssetPath = "FortniteGame/Content/Athena/SafeZone/BP_SafeZoneStorm", IconPath = StormIcon,
+            AssetPath = "FortniteGame/Content/Athena/SafeZone/BP_SafeZoneStorm.BP_SafeZoneStorm_C", IconPath = StormIcon,
         },
         new()
         {
             Name = "Shield Bubble", Description = "The deployed shield bubble: its dome at full size and its effects.",
-            AssetPath = "FortniteGame/Content/Athena/Items/Consumables/SilverBlazer/B_BGA_Athena_SilverBlazer_V2", IconPath = ShieldIcon,
+            AssetPath = "FortniteGame/Content/Athena/Items/Consumables/SilverBlazer/B_BGA_Athena_SilverBlazer_V2.B_BGA_Athena_SilverBlazer_V2_C", IconPath = ShieldIcon,
         },
         new()
         {
             Name = "Shield Bubble Jr.", Description = "The deployed Shield Bubble Jr.: its dome at full size and its effects.",
-            AssetPath = "FortniteGame/Plugins/GameFeatures/ShieldBubble/Content/Gameplay/ShieldBubbleJr/BGA_Athena_SilverBlazer_Mini",
+            AssetPath = "FortniteGame/Plugins/GameFeatures/ShieldBubble/Content/Gameplay/ShieldBubbleJr/BGA_Athena_SilverBlazer_Mini.BGA_Athena_SilverBlazer_Mini_C",
             IconPath = "FortniteGame/Plugins/GameFeatures/ShieldBubble/Content/Gameplay/ShieldBubbleJr/Icons/T-Icon-BR-Gadget-SilverBlazerMini",
         },
     ];
