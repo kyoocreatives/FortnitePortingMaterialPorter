@@ -21,7 +21,8 @@ from .dxil_eval import E, Unsupported
 # 10: depth-pass opacity mask off until it stops clipping solid materials
 # 11: on again: the pixel's depth is its distance to the camera, COLOR1 is PerInstanceParams
 # 12: compressed instance transforms, depth-pass SV_Position from the camera, vertex fetch without a material buffer
-REVISION = 12
+# 13: the depth pass in translated world: PreViewTranslation and the relative camera origin from the camera
+REVISION = 13
 DEPTH_MASK = True
 # brighter than any island glow measured (crystals ~20): what passes is a pass texture read as 0
 EMISSIVE_MAX = 100.0

@@ -173,8 +173,8 @@ def _surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_
         if sem == "SV_IsFrontFace":
             return 1
         if depth and sem in ("TEXCOORD6", "TEXCOORD7"):
-            # the depth pass's PixelPosition and PixelPositionExcludingWPO (translated world)
-            return sh.leaf(("wp", col), 0.0) if col < 3 else 1.0
+            # the depth pass's PixelPosition and PixelPositionExcludingWPO (translated world: from the camera)
+            return sh.op("sub", sh.leaf(("wp", col), 0.0), sh.leaf(("cam", col), 0.0)) if col < 3 else 1.0
         if sem == "TEXCOORD7":
             return 1.0 if col == 3 else 0.0
         if sem == "VELOCITY_PREV_POS":
@@ -184,6 +184,7 @@ def _surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_
         raise Unsupported("pixel shader input " + sem)
     ps = Shader(ps_text, pin, mb, collections, stage="ps", notes=notes, scene_buffers=scene_buffers[0],
                 custom_count=custom_count, lenient=lenient)
+    ps.camera_relative = depth
     ps.run()
     targets = sorted({sid for sid, n in ps.sig_out.items() if n == "SV_Target"})
     out = {(sid, c): v for (sid, r, c), v in ps.outputs.items()}

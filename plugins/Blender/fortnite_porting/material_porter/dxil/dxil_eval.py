@@ -1076,6 +1076,16 @@ def _view_member(sh, name, k):
         return v[k] if k < len(v) else 0.0
     if name in IDENTITY:
         return 1.0 if k // 4 == k % 4 else 0.0
+    if getattr(sh, "camera_relative", False):
+        # the depth pass works in translated world (from the camera), as UE does: PreViewTranslation = -camera
+        if name in ("PreViewTranslationLow", "PrevPreViewTranslationLow", "RelativePreViewTranslationTO",
+                    "RelativePrevPreViewTranslationTO"):
+            return sh.op("neg", sh.leaf(("cam", k), 0.0)) if k < 3 else 0.0
+        if name in ("TranslatedWorldCameraOrigin", "TranslatedWorldViewOrigin", "PrevTranslatedWorldCameraOrigin"):
+            return 0.0
+        if name in ("RelativeWorldCameraOriginTO", "RelativeWorldViewOriginTO", "PrevRelativeWorldCameraOriginTO",
+                    "PrevRelativeWorldViewOriginTO"):
+            return sh.leaf(("cam", k), 0.0) if k < 3 else 0.0
     if name in CAMERA:
         sh.notes.append("camera read as a fixed stand-in")
         return CAMERA[name][k // 4][k % 4]
