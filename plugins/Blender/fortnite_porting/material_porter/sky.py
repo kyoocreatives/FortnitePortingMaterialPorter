@@ -314,12 +314,12 @@ def make_sun(day, collection, scene):
             pts = tod.samples(ch, per_segment=16)
             fc.keyframe_points.add(len(pts))
             for kp, (u, v) in zip(fc.keyframe_points, pts):
-                kp.co = (u * 24.0, v)
+                kp.co = (u * 24.0, min(1.0, max(0.0, v)))   # the light's FColor: the sequencer clamps its key to 0-1
                 kp.interpolation = 'LINEAR'
             fc.modifiers.new('CYCLES')
             fc.update()
     else:
-        light.color = tod.sun_color(day, 12.0)
+        light.color = [min(1.0, max(0.0, c)) for c in tod.sun_color(day, 12.0)[:3]]
     return sun
 
 

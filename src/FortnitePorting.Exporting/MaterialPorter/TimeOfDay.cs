@@ -39,7 +39,7 @@ public static class TimeOfDay
     /// <summary>The time of day managers before day sequences (Chapters 1 to 3: TODM_*), but test and disabled ones.</summary>
     static bool IsLegacy(string name) =>
         name.StartsWith("TODM_", StringComparison.OrdinalIgnoreCase)
-        && !Regex.IsMatch(name, "Disabled|Capture|sidewaysTest|STATIC_SKYLIGHT|_Child$", RegexOptions.IgnoreCase);
+        && !Regex.IsMatch(name, "Disabled|Capture|sidewaysTest|STATIC_SKYLIGHT|WeatherComp|_Child$", RegexOptions.IgnoreCase);
 
     /// <summary>
     /// What the tab lists: every day sequence actor's class (DSA_X_C in DSA_X, LEGO's BP_DaySequence_X),
