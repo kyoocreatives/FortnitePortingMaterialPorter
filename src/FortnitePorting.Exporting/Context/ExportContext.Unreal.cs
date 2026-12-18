@@ -278,19 +278,10 @@ public partial class ExportContext
         return meshes;
     }
 
-    public List<ExportObject> Blueprint(UBlueprintGeneratedClass blueprintGeneratedClass)
+    public List<ExportObject> Blueprint(UBlueprintGeneratedClass blueprintGeneratedClass, bool spawns = false)     // MP: spawns
     {
         if (SignFrame(blueprintGeneratedClass) is { } sign) return sign;     // MP: a sign its construction script builds
-        var objects = new List<ExportObject>();
-        
-        objects.AddRangeIfNotNull(ConstructionScript(blueprintGeneratedClass));
-        objects.AddRangeIfNotNull(InheritableComponentHandler(blueprintGeneratedClass));
-        objects.AddRange(BlueprintEffects(blueprintGeneratedClass));     // MP
-
-        if (blueprintGeneratedClass.ClassDefaultObject != null && blueprintGeneratedClass.ClassDefaultObject.TryLoad(out var classDefaultObject))
-        {
-            objects.AddRangeIfNotNull(Actor(classDefaultObject!, loadTemplate: false));
-        }
+        var objects = WholeActor(blueprintGeneratedClass, spawns);     // MP: parents' components, child actors, post process; spawned actors on request
         ShadowThroughProxies(objects);     // MP
 
         return objects;

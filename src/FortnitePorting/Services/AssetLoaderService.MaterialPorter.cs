@@ -96,6 +96,7 @@ public partial class AssetLoaderService
 
         // times of day: with UEFN access
         AddTimeOfDayLoader();
+        AddGameplayActorLoader();
 
         // skydiving contrails: each item's effect (played on a character in Blender)
         Categories.First(category => category.Category == EAssetCategory.Cosmetics).Loaders.Add(new AssetLoader(EExportType.Contrail)

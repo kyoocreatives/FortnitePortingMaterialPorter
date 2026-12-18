@@ -180,9 +180,11 @@ public static class EffectOwners
     public static string KindOf(UObject system)
     {
         if (Of(system) is { } owner) return owner.Kind;
-        var path = Package(system.GetPathName());
-        return PathKinds.FirstOrDefault(k => k.Match.IsMatch(path)).Kind ?? "Other";
+        return PathKind(Package(system.GetPathName()));
     }
+
+    /// <summary>What a package is for from its path alone (also the Gameplay Actors tab's kinds).</summary>
+    public static string PathKind(string package) => PathKinds.FirstOrDefault(k => k.Match.IsMatch(package)).Kind ?? "Other";
 
     public static bool Is(UObject system, string kind) => KindOf(system) == kind;
 

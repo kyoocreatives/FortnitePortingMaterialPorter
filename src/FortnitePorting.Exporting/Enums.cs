@@ -134,6 +134,10 @@ public enum EExportType
     [Description("Time of Day"), Export(EPrimitiveExportType.Mesh)]
     TimeOfDay = ExportCategory.Gameplay + 10,
 
+    // MP: a gameplay actor whole (the storm, a deployed shield bubble), sent to Blender as a Mesh
+    [Description("Gameplay Actors"), Export(EPrimitiveExportType.Mesh)]
+    GameplayActor = ExportCategory.Gameplay + 12,
+
     // MP: a skydiving contrail, sent to Blender as an Effect
     [Description("Contrails"), Export(EPrimitiveExportType.Mesh)]
     [CosmeticAsset]

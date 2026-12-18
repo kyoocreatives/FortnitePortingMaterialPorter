@@ -63,6 +63,8 @@ class EExportType(IntEnum):
     EFFECT = ExportCategory.GAMEPLAY + 9
     # MP: a time of day (Fortnite's TODM): its sky dome, clouds, sun and day
     TIME_OF_DAY = ExportCategory.GAMEPLAY + 10
+    # MP: a gameplay actor whole (the storm, a deployed shield bubble)
+    GAMEPLAY_ACTOR = ExportCategory.GAMEPLAY + 12
 
     # FESTIVAL
     FESTIVAL_GUITAR = ExportCategory.FESTIVAL + 1
