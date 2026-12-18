@@ -3,6 +3,26 @@ using CUE4Parse.UE4.Objects.Core.Math;
 
 namespace FortnitePorting.Exporting.Models;
 
+/// <summary>A post process volume a level places (PostProcessVolume, a Blueprint's PostProcessComponent). Transform is the box's frame;
+/// the box is Center +- Extent (cm, before Scale) in it, unused when Unbound.</summary>
+public record ExportPost : ExportObject
+{
+    public FVector Center;
+    public FVector Extent;
+    public bool Unbound;
+    public float Priority;
+    public float BlendRadius = 100;
+    public float BlendWeight = 1;
+    /// <summary>FPostProcessSettings as stored (bOverride_ flags and values), blendables apart.</summary>
+    public Newtonsoft.Json.Linq.JObject? Settings;
+    /// <summary>The blendables: Path, Base (root material), Weight.</summary>
+    public List<Dictionary<string, object>> Materials = [];
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public bool? MPHidden;
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public string? MPLayer;
+}
+
 /// <summary>A decal a level places (DecalComponent). Transform is the world transform like meshes'; projects along X over a box of DecalSize (half extents, cm) times Scale.</summary>
 public record ExportDecal : ExportObject
 {

@@ -6,7 +6,12 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using CUE4Parse.FileProvider;
 using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports.Material;
+using CUE4Parse.UE4.Assets.Objects;
 using CUE4Parse.UE4.Objects.Engine;
+using CUE4Parse.UE4.Objects.UObject;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace FortnitePorting.Exporting.MaterialPorter;
 
@@ -19,6 +24,8 @@ public static class LensEffects
     private static readonly Regex OwnName = new(@"camera_?lens|lens_?effect|screen_?effect|camera_?effect|/camera_effects/", RegexOptions.IgnoreCase);
     // system package -> the user parameters its lens blueprints' components set alike (empty: none or they disagree)
     private static Dictionary<string, Dictionary<string, object>>? _systems;
+    // system package -> its lens blueprints' post process components, where they all carry the same ones
+    private static Dictionary<string, List<Dictionary<string, object>>>? _posts;
     private static readonly object Lock = new();
 
     /// <summary>Whether the game plays this system on the camera.</summary>
@@ -32,19 +39,32 @@ public static class LensEffects
     public static Dictionary<string, object> User(UObject system, IFileProvider provider)
         => Systems(provider).TryGetValue(system.GetPathName().Split('.')[0], out var user) ? user : [];
 
+    /// <summary>The post process components the game's lens blueprints for this system carry (ScreenFlashAndCA's grade,
+    /// CleanSweep's M_Cloak_Post): each one's Priority, BlendWeight, BlendRadius, Unbound, Enabled, Settings (as the
+    /// component stores them, blendables apart) and Materials (Path, Base, Weight).</summary>
+    public static List<Dictionary<string, object>> Posts(UObject system, IFileProvider provider)
+    {
+        Systems(provider);
+        return _posts!.TryGetValue(system.GetPathName().Split('.')[0], out var posts) ? posts : [];
+    }
+
     private static Dictionary<string, Dictionary<string, object>> Systems(IFileProvider provider)
     {
         lock (Lock)
-            return _systems ??= Find(provider);
+        {
+            if (_systems is null) (_systems, _posts) = Find(provider);
+            return _systems;
+        }
     }
 
-    private static Dictionary<string, Dictionary<string, object>> Find(IFileProvider provider)
+    private static (Dictionary<string, Dictionary<string, object>>, Dictionary<string, List<Dictionary<string, object>>>) Find(IFileProvider provider)
     {
         var files = provider.Files.Keys.Where(path => path.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase)
             && !path.EndsWith(".o.uasset", StringComparison.OrdinalIgnoreCase)
             && Candidate.IsMatch(path[(path.LastIndexOf('/') + 1)..])
             && !NotClass.IsMatch(path[(path.LastIndexOf('/') + 1)..])).ToList();
         var found = new ConcurrentDictionary<string, ConcurrentBag<Dictionary<string, object>>>(StringComparer.OrdinalIgnoreCase);
+        var posts = new ConcurrentDictionary<string, ConcurrentBag<List<Dictionary<string, object>>>>(StringComparer.OrdinalIgnoreCase);
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2) }, file =>
         {
             try
@@ -57,6 +77,7 @@ public static class LensEffects
                     if (defaults.GetOrDefault<UObject?>(component) is { } c && c.GetOrDefault<UObject?>("Asset") is { } system)
                     {
                         found.GetOrAdd(system.GetPathName().Split('.')[0], _ => []).Add(MapReader.UserParameters([c]));
+                        posts.GetOrAdd(system.GetPathName().Split('.')[0], _ => []).Add(PostComponents(loaded.GetExports()));
                         break;
                     }
             }
@@ -66,7 +87,41 @@ public static class LensEffects
             }
         });
         Serilog.Log.Information("[Material Porter] screen effects: {Count} system(s) from {Files} lens/camera blueprint(s)", found.Count, files.Count);
-        return found.ToDictionary(p => p.Key, p => Agreed(p.Value), StringComparer.OrdinalIgnoreCase);
+        return (found.ToDictionary(p => p.Key, p => Agreed(p.Value), StringComparer.OrdinalIgnoreCase),
+            posts.ToDictionary(p => p.Key, p => AgreedPosts(p.Value), StringComparer.OrdinalIgnoreCase));
+    }
+
+    // the posts when every blueprint playing the system carries the same ones, else none
+    private static List<Dictionary<string, object>> AgreedPosts(IEnumerable<List<Dictionary<string, object>>> sets)
+    {
+        var all = sets.ToList();
+        var first = JsonConvert.SerializeObject(all[0]);
+        return all.All(x => JsonConvert.SerializeObject(x) == first) ? all[0] : [];
+    }
+
+    // A lens blueprint's post process components (construction script templates, default subobjects) as UPostProcessComponent
+    // reads them: unset properties at the component's defaults (unbound, enabled, weight 1, blend radius 100 cm).
+    private static List<Dictionary<string, object>> PostComponents(IEnumerable<UObject> exports)
+    {
+        var list = new List<Dictionary<string, object>>();
+        foreach (var c in exports.Where(e => e.ExportType == "PostProcessComponent"))
+        {
+            if (c.GetOrDefault<FStructFallback?>("Settings") is not { } settings) continue;
+            var (json, materials) = PostSettings.Read(settings);
+            if (!json.HasValues && materials.Count == 0) continue;
+            list.Add(new Dictionary<string, object>
+            {
+                ["Name"] = c.Name.Replace("_GEN_VARIABLE", ""),
+                ["Priority"] = c.GetOrDefault("Priority", 0f),
+                ["BlendWeight"] = c.GetOrDefault("BlendWeight", 1f),
+                ["BlendRadius"] = c.GetOrDefault("BlendRadius", 100f),
+                ["Unbound"] = c.GetOrDefault("bUnbound", true),
+                ["Enabled"] = c.GetOrDefault("bEnabled", true),
+                ["Settings"] = json,
+                ["Materials"] = materials,
+            });
+        }
+        return list;
     }
 
     // the values every blueprint sets alike (a system two blueprints colour differently keeps its own colour)

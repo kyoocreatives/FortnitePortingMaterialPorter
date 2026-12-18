@@ -36,6 +36,7 @@ public sealed class MapReader
     public readonly ConcurrentBag<MapLight> Lights = new();
     public readonly ConcurrentBag<MapDecal> Decals = new();
     public readonly ConcurrentBag<MapEffect> Effects = new();
+    public readonly ConcurrentBag<MapPost> Posts = new();
     public readonly ConcurrentBag<MapLandscape> Landscapes = new();
     public int Count => Placed.Count;
     static readonly JsonSerializerSettings Ser = new() { ReferenceLoopHandling = ReferenceLoopHandling.Ignore };
@@ -347,10 +348,21 @@ public sealed class MapReader
         // an actor with a shadow proxy casts its shadow through the proxy only (the tree itself casts none)
         var hasShadowProxy = comps.Any(x => x.ExportType.StartsWith("ShadowProxy", StringComparison.Ordinal));
 
+        if (type == "PostProcessVolume")
+        {
+            Volume(actor, ctx, root, hidden);
+            return;
+        }
+
         foreach (var c in comps)
         {
             var ctype = c.ExportType;
             if (ctype.Contains("HLOD", StringComparison.Ordinal)) { scan.Skip("HLOD meshes"); continue; }
+            if (ctype == "PostProcessComponent")
+            {
+                PostComponent(c, actor, ctx, root, comps, hidden);
+                continue;
+            }
             var waterSurface = waterBody != null && (c.Name is "WaterInfoMeshComponent" or "CustomMeshComponent");
             if (waterBody != null && !waterSurface) continue;
             if (LightKind(c) is { } lightKind)
@@ -599,6 +611,118 @@ public sealed class MapReader
             FadeScreenSize = Prop(c, "FadeScreenSize", 0.01f),
             Material = material, Params = values, Hidden = hidden, Layer = Layer,
         });
+    }
+
+    /// <summary>
+    /// A PostProcessVolume: its brush's bounds (the convex hulls' box, in the brush component's frame), unbound or not, priority,
+    /// blend radius and weight (APostProcessVolume's defaults: 0, 100 cm, 1), its settings and blendables. A volume of nothing
+    /// (no settings, no blendables) or switched off places nothing.
+    /// </summary>
+    void Volume(UObject actor, LevelContext ctx, UObject root, bool hidden)
+    {
+        var unbound = Prop(actor, "bUnbound", false);
+        var box = unbound || root == null ? null : BrushBox(root);
+        if (!unbound && box == null)
+        {
+            scan.Skip("post process volumes without a brush");
+            return;
+        }
+        AddPost(actor, actor, ctx.Level, root != null ? ctx.World(root, null) : ctx.Parent, box ?? default, unbound,
+            Prop(actor, "Priority", 0f), Prop(actor, "BlendRadius", 100f), Prop(actor, "BlendWeight", 1f), hidden);
+    }
+
+    /// <summary>
+    /// A Blueprint's PostProcessComponent (a waterfall's look behind its curtain, a rift's): unbound (UPostProcessComponent's
+    /// default), or bound to its attach parent's bounds as UE 5.8 does it (GetPostProcessBounds): a box's BoxExtent, a sphere's or
+    /// capsule's radius as a box. A bound one under no primitive is global, as in UE; one under another primitive is skipped.
+    /// </summary>
+    void PostComponent(UObject c, UObject actor, LevelContext ctx, UObject root, List<UObject> comps, bool hidden)
+    {
+        var unbound = Prop(c, "bUnbound", true);
+        var frame = ctx.World(c, root);
+        (Vector3, Vector3)? box = null;
+        if (!unbound)
+        {
+            var parentName = RefChain(c, "AttachParent")?.Name;
+            var parent = parentName == null ? null : comps.FirstOrDefault(x => x.Name == parentName);
+            box = parent == null ? null : ShapeBox(parent);
+            if (box != null) frame = ctx.World(parent, root);
+            else if (parent == null || !parent.ExportType.EndsWith("Component", StringComparison.Ordinal) || parent.ExportType == "SceneComponent") unbound = true;
+            else
+            {
+                scan.Skip("post process components bound to a shape we don't read");
+                return;
+            }
+        }
+        AddPost(c, actor, ctx.Level, frame, box ?? default, unbound,
+            Prop(c, "Priority", 0f), Prop(c, "BlendRadius", 100f), Prop(c, "BlendWeight", 1f), hidden || HiddenComponent(c));
+    }
+
+    void AddPost(UObject o, UObject actor, string level, Matrix4x4 frame, (Vector3 Center, Vector3 Extent) box, bool unbound,
+        float priority, float blendRadius, float blendWeight, bool hidden)
+    {
+        if (hidden && !options.Hidden)
+        {
+            scan.Skip("hidden post process volumes");
+            return;
+        }
+        if (!Prop(o, "bEnabled", true))
+        {
+            scan.Skip("post process volumes switched off");
+            return;
+        }
+        var settings = Prop<FStructFallback>(o, "Settings");
+        var (json, materials) = settings != null ? PostSettings.Read(settings) : (new JObject(), new List<Dictionary<string, object>>());
+        if (!json.HasValues && materials.Count == 0)
+        {
+            scan.Skip("post process volumes of nothing");
+            return;
+        }
+        Posts.Add(new MapPost
+        {
+            Name = o == actor ? actor.Name : o.Name, Actor = actor.Name, Level = level, World = frame,
+            Center = box.Center, Extent = box.Extent, Unbound = unbound,
+            Priority = priority, BlendRadius = blendRadius, BlendWeight = blendWeight, Enabled = true,
+            Settings = json, Materials = materials, Hidden = hidden, Layer = Layer,
+        });
+    }
+
+    /// <summary>A brush component's convex hulls' box (centre, half extents; cm in its frame), or null without any.</summary>
+    (Vector3, Vector3)? BrushBox(UObject brush)
+    {
+        UObject body;
+        try { body = RefChain(brush, "BrushBodySetup")?.Load(); }
+        catch { return null; }
+        if (body == null || !body.TryGetValue(out FStructFallback agg, "AggGeom")
+            || !agg.TryGetValue(out FStructFallback[] convex, "ConvexElems") || convex.Length == 0) return null;
+        var lo = new Vector3(float.MaxValue);
+        var hi = new Vector3(float.MinValue);
+        foreach (var e in convex)
+            if (e.TryGetValue(out FBox b, "ElemBox"))
+            {
+                lo = Vector3.Min(lo, new Vector3((float)b.Min.X, (float)b.Min.Y, (float)b.Min.Z));
+                hi = Vector3.Max(hi, new Vector3((float)b.Max.X, (float)b.Max.Y, (float)b.Max.Z));
+            }
+        return lo.X > hi.X ? null : ((lo + hi) / 2, (hi - lo) / 2);
+    }
+
+    /// <summary>A box, sphere or capsule component's shape as a box (centre, half extents; cm, before its scale), else null.</summary>
+    (Vector3, Vector3)? ShapeBox(UObject shape)
+    {
+        switch (shape.ExportType)
+        {
+            case "BoxComponent":
+                var e = Prop(shape, "BoxExtent", new FVector(32, 32, 32));
+                return (Vector3.Zero, new Vector3((float)e.X, (float)e.Y, (float)e.Z));
+            case "SphereComponent":
+                var r = Prop(shape, "SphereRadius", 32f);
+                return (Vector3.Zero, new Vector3(r));
+            case "CapsuleComponent":
+                var cr = Prop(shape, "CapsuleRadius", 22f);
+                return (Vector3.Zero, new Vector3(cr, cr, Prop(shape, "CapsuleHalfHeight", 44f)));
+            default:
+                return null;
+        }
     }
 
     /// <summary>A particle system (NiagaraComponent): its world matrix, system path and the user parameters its overrides set. Hidden components and ones without a system place nothing.</summary>

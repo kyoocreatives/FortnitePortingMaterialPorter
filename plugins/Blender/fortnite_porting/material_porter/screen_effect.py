@@ -25,3 +25,23 @@ def detach(root):
     root.parent = None
     root.matrix_world = world
     root.pop(KEY, None)
+
+
+KEY_POST = "mp_screen_post"
+
+
+def add_posts(root, posts):
+    """The post process the effect's lens blueprints blend while it plays (their PostProcessComponents), as post process
+    volumes under the effect: unbound (the game bounds them to a sphere around the camera), on and off with the effect.
+    Returns log notes."""
+    from . import post_volumes
+    notes = []
+    for i, post in enumerate(posts):
+        ob, note = post_volumes.make("%s %s" % (root.name, post.get("Name") or "PostProcess"), root.users_collection, post, True)
+        ob.parent = root
+        ob.matrix_parent_inverse = Matrix.Identity(4)
+        ob.empty_display_type = 'SPHERE'
+        ob.empty_display_size = 0.1
+        ob[KEY_POST] = i
+        notes.append(note)
+    return notes

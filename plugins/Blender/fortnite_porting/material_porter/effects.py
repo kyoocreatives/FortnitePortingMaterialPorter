@@ -483,6 +483,10 @@ def finish(context, mesh, root):
         from . import screen_effect
         screen_effect.attach(root, scene.camera)
         _log("%s: a screen effect, put on the camera %s" % (root.name, scene.camera.name))
+    if fx.get("Camera") and fx.get("Post"):
+        from . import screen_effect
+        for note in screen_effect.add_posts(root, fx["Post"]):
+            _log("%s: %s" % (root.name, note))
     # a pickaxe's own effect or an animation's goes on its socket
     bone, offset = mesh.get("MPParentBone") or fx.get("Bone"), fx.get("Offset")
     if offset is None and fx.get("Place"):      # where an item's effect sits on its socket

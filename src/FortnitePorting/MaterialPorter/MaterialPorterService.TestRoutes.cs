@@ -689,7 +689,9 @@ public partial class MaterialPorterService
             return new JArray(listed.Select(e => new JObject
             {
                 ["name"] = e.Name, ["type"] = e.ExportType, ["outer"] = e.Outer?.Name.Text,
-                ["props"] = JToken.Parse(JsonConvert.SerializeObject(e.Properties.ToDictionary(p => p.Name.Text, p => p.Tag?.GenericValue), settings)),
+                // a fixed array's elements share a name (a colour curve's FloatCurves): Name[i] past the first
+                ["props"] = JToken.Parse(JsonConvert.SerializeObject(e.Properties.ToDictionary(
+                    p => p.ArrayIndex > 0 ? $"{p.Name.Text}[{p.ArrayIndex}]" : p.Name.Text, p => p.Tag?.GenericValue), settings)),
             }));
         }
         if (route == "fork-emote-census")

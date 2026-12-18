@@ -43,6 +43,8 @@ def after_lights(ctx, data):
     from .shadow_linking import link_housings
     import_decals(ctx, data.get("Decals"))
     import_effects(ctx, data.get("Effects"))
+    from .post_volumes import import_posts
+    import_posts(ctx, data.get("Posts"))
     link_housings(ctx)
     # a map's data layers (events the Map page added) each in its collection; hidden actors apart, switched off
     from .hidden import gather, gather_layers

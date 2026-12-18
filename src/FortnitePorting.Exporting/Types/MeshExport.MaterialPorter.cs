@@ -22,6 +22,8 @@ public partial class MeshExport
     public List<ExportDecal>? Decals;
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
     public List<ExportEffect>? Effects;
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public List<ExportPost>? Posts;
 
     // Size By Object (maps, prefabs): textures exported below Map Texture Size, and the materials that applies to
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
@@ -101,6 +103,7 @@ public partial class MeshExport
     {
         Lights.AddRange(Context.MaterialPorterLights);
         Decals = [.. Context.MaterialPorterDecals];
+        if (Context.MaterialPorterPosts.Count > 0) Posts = [.. Context.MaterialPorterPosts];
         (Effects ??= []).AddRange(Context.MaterialPorterEffects);
     }
 
@@ -146,6 +149,9 @@ public partial class MeshExport
                     if (MaterialPorter.LensEffects.User(system, Context.Meta.Provider.Provider) is { Count: > 0 } user)
                         node["User"] = node.TryGetValue("User", out var had) && had is Dictionary<string, object> own
                             ? own.Concat(user).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value) : new Dictionary<string, object>(user);
+                    // and the post process its lens blueprints blend while it plays (ScreenFlashAndCA's grade)
+                    if (MaterialPorter.LensEffects.Posts(system, Context.Meta.Provider.Provider) is { Count: > 0 } posts)
+                        node["Post"] = posts;
                 }
                 Meshes.Add(effect);
                 return true;

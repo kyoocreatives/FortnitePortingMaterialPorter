@@ -158,6 +158,32 @@ public sealed class MapEffect
     public string Layer { get; init; }
 }
 
+/// <summary>A post process volume a map places (a PostProcessVolume, a Blueprint's PostProcessComponent): its box, how it blends, its settings.</summary>
+public sealed class MapPost
+{
+    public string Name { get; init; }
+    public string Actor { get; init; }
+    public string Level { get; init; }
+    /// <summary>The box's frame: the volume's (or the component's attach parent's) world matrix.</summary>
+    public Matrix4x4 World { get; init; }
+    /// <summary>cm in that frame: the box's centre and half extents (a brush's convex hulls' bounds). Unused when Unbound.</summary>
+    public Vector3 Center { get; init; }
+    public Vector3 Extent { get; init; }
+    public bool Unbound { get; init; }
+    public float Priority { get; init; }
+    public float BlendRadius { get; init; }
+    public float BlendWeight { get; init; }
+    public bool Enabled { get; init; }
+    /// <summary>The settings as stored (bOverride_ flags and values), blendables apart.</summary>
+    public Newtonsoft.Json.Linq.JObject Settings { get; init; }
+    /// <summary>The blendables: Path, Base (root material), Weight.</summary>
+    public List<Dictionary<string, object>> Materials { get; init; }
+    /// <summary>Hidden in the game, placed only with MapOptions.Hidden.</summary>
+    public bool Hidden { get; init; }
+    /// <summary>The data layer it was picked from (ExportDataMeta.MPLayerOf), else null.</summary>
+    public string Layer { get; init; }
+}
+
 public sealed class MapOptions
 {
     /// <summary>Also the cells external data layers add (game modes' and events' content, shipped in other plugins); without them, the map as its own cells have it.</summary>

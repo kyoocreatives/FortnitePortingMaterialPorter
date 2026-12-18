@@ -140,6 +140,9 @@ public partial class ExportContext
     /// <summary>Particle systems read so far; a world export puts them in its Effects (MeshExport).</summary>
     public readonly List<ExportEffect> MaterialPorterEffects = [];
 
+    /// <summary>Post process volumes read so far (with the lights); a world export puts them in its Posts (MeshExport).</summary>
+    public readonly List<ExportPost> MaterialPorterPosts = [];
+
     public List<ExportMesh>? MaterialPorterLevel(ULevel level)
     {
         if (level.Owner?.Name is not { } package) return null;
@@ -220,6 +223,9 @@ public partial class ExportContext
                 .ThenBy(l => l.World.M41).ThenBy(l => l.World.M42).ThenBy(l => l.World.M43);
             if (withLights)
                 foreach (var l in lights) MaterialPorterLights.Add(Light(l));
+            if (withLights)
+                foreach (var p in reader.Posts.Where(p => PassesFilter(p.Actor)).OrderBy(p => p.Actor, StringComparer.Ordinal).ThenBy(p => p.Name, StringComparer.Ordinal))
+                    MaterialPorterPosts.Add(Post(p));
 
             var decals = reader.Decals.Where(d => PassesFilter(d.Actor))
                 .OrderBy(d => d.Actor, StringComparer.Ordinal).ThenBy(d => d.Name, StringComparer.Ordinal)
@@ -237,7 +243,7 @@ public partial class ExportContext
                 foreach (var e in effects) MaterialPorterEffects.Add(Effect(e));
             MPTrace.Level($"{package}: {meshes.Count} placements ({meshes.Count(m => m is MaterialPorterMesh { MPCastShadow: false })} casting no shadow), " +
                           $"{(withLights ? reader.Lights.Count : 0)} lights, {(withDecals ? reader.Decals.Count : 0)} decals, " +
-                          $"{(withEffects ? reader.Effects.Count : 0)} effects, skipped {string.Join(", ", scan.Skipped.Select(kv => $"{kv.Value} {kv.Key}"))}");
+                          $"{(withEffects ? reader.Effects.Count : 0)} effects, {(withLights ? reader.Posts.Count : 0)} post process volumes, skipped {string.Join(", ", scan.Skipped.Select(kv => $"{kv.Value} {kv.Key}"))}");
         }
 
         // terrain and HLODs go through FP's own export
@@ -447,6 +453,19 @@ public partial class ExportContext
             MPLayer = d.Layer,
         };
         SetMaterialPorterTransform(export, d.World);
+        return export;
+    }
+
+    /// <summary>One post process volume as the world export's record: the box's frame, the box, how it blends, settings and blendables.</summary>
+    private static ExportPost Post(MapPost p)
+    {
+        var export = new ExportPost
+        {
+            Name = p.Name, Center = new FVector(p.Center.X, p.Center.Y, p.Center.Z), Extent = new FVector(p.Extent.X, p.Extent.Y, p.Extent.Z),
+            Unbound = p.Unbound, Priority = p.Priority, BlendRadius = p.BlendRadius, BlendWeight = p.BlendWeight,
+            Settings = p.Settings, Materials = p.Materials, MPHidden = p.Hidden ? true : null, MPLayer = p.Layer,
+        };
+        SetMaterialPorterTransform(export, p.World);
         return export;
     }
 
