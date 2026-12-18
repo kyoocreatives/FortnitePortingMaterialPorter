@@ -7,14 +7,16 @@ scene (mesh inputs, the instance's parameters, the view's settings left as expre
 turns the result into Math nodes on the usual Principled assembly. Anything it can't follow (loops, lit
 translucency, no dxc) leaves the material to the rules-based fallback."""
 from . import binds
-from .dxil_eval import Unsupported
+from .dxil_eval import E, Unsupported
 
 # 1: GBuffer outputs of the base pass pixel shader as nodes
 # 2: the object's bounds, emissive capped
 # 3: GPUScene buffers found by the resource table (the vertex shader's sit on other registers)
 # 4: a stand-in camera projection (screen-space materials read NaN from zeros)
 # 5: screen derivatives by the chain rule (flat-shaded normals), no NaN constants
-REVISION = 5
+# 6: per-instance custom data falls back to the material's defaults on objects without it
+# 7: a masked material's opacity mask from its depth pass
+REVISION = 7
 # brighter than any island glow measured (crystals ~20): what passes is a pass texture read as 0
 EMISSIVE_MAX = 100.0
 
@@ -27,6 +29,7 @@ def _paths(code, entry):
     chain = entry.get("textures") or {}
     sizes = parse(code["_ps"])[3]
     regs = material_textures(code.get("pixel_binds"), hints, max(sizes) if sizes else -1)
+    regs.update(code.get("_extra_regs") or {})
     out = {}
     for reg, i in regs.items():
         t = hints["textures"][i]
@@ -80,7 +83,62 @@ def surface_of(entry, app, notes):
     except Exception as e:      # a shader the evaluator doesn't know yet: the fallback builds it
         notes.append("compiled shader not followed (%s: %s)" % (type(e).__name__, e))
         return None, None
+    if not isinstance(surf.get("discard"), E) and code.get("depth"):
+        code = _depth_mask(entry, app, code, surf, notes)
     return surf, code
+
+
+def _depth_mask(entry, app, code, surf, notes):
+    """A masked material clips in its depth pass (the base pass draws only where depth matched): its clip, with the
+    depth pass's texture registers moved to the base pass's (or past them, for textures only the mask reads)."""
+    import base64
+    from . import disasm
+    from .dxil_eval import parse
+    from .dxil_surface import opacity_mask
+    depth = code["depth"]
+    ps = disasm.disassemble(base64.b64decode(depth["pixel"]))
+    if not ps or "dx.op.discard" not in ps:
+        return code
+    vs = disasm.disassemble(base64.b64decode(depth["vertex"])) if depth.get("vertex") else None
+    hints = code.get("shader") or {}
+    try:
+        clip, more = opacity_mask(ps, vs, hints, entry.get("scalars") or {}, entry.get("vectors") or {}, _collections(app, code),
+                                  scene_buffers=(binds.scene_buffers(depth.get("pixel_binds")), binds.scene_buffers(depth.get("vertex_binds"))))
+    except Exception as e:
+        notes.append("opacity mask not followed (%s: %s)" % (type(e).__name__, e))
+        return code
+    base_sizes, depth_sizes = parse(code["_ps"])[3], parse(ps)[3]
+    base = binds.material_textures(code.get("pixel_binds"), hints, max(base_sizes) if base_sizes else -1)
+    own = binds.material_textures(depth.get("pixel_binds"), hints, max(depth_sizes) if depth_sizes else -1)
+    at = {i: r for r, i in base.items()}
+    extra, moved = {}, {}
+    for r, i in own.items():
+        if i in at:
+            moved[r] = at[i]
+        else:
+            moved[r] = 1000 + r
+            extra[1000 + r] = i
+    surf["discard"] = _move_samples(surf["graph"], clip, moved)
+    surf["notes"] = sorted(set(surf["notes"]) | set(more) | {"opacity mask read from the depth pass"})
+    return dict(code, _extra_regs=extra)
+
+
+def _move_samples(g, e, moved):
+    """e rebuilt in graph g, its texture reads on the registers `moved` gives."""
+    memo = {}
+
+    def go(x):
+        if not isinstance(x, E):
+            return x
+        if id(x) in memo:
+            return memo[id(x)]
+        args = [go(a) for a in x.a]
+        if x.op == "sample":
+            args[0] = moved.get(x.a[0], 2000 + x.a[0])      # a register of no material texture: read as 0
+        r = g.mk(x.op, *args, fake=x.fake)
+        memo[id(x)] = r
+        return r
+    return go(e)
 
 
 def build(entry, app, objects, env_cls, settings, keys):

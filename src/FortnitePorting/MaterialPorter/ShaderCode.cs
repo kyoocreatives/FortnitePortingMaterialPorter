@@ -16,7 +16,10 @@ namespace FortnitePorting.MaterialPorter;
 public static class ShaderCode
 {
     public sealed record BasePass(string Platform, string VertexFactory, string PixelType, byte[] Pixel, string VertexType, byte[] Vertex,
-        Binds PixelBinds = null, Binds VertexBinds = null);
+        Binds PixelBinds = null, Binds VertexBinds = null, Pass Depth = null);
+
+    /// <summary>Another pass's shaders: a masked material's depth prepass clips by its opacity mask, the base pass doesn't.</summary>
+    public sealed record Pass(string PixelType, byte[] Pixel, Binds PixelBinds, string VertexType, byte[] Vertex, Binds VertexBinds);
 
     /// <summary>A shader's global uniform buffers ("register:name") and where each of their textures, SRVs and samplers
     /// is bound, from the code's resource table (token streams as UE writes them).</summary>
@@ -47,8 +50,17 @@ public static class ShaderCode
         var code = CodeOf(provider, map);
         var psCode = code(ps.S.ResourceIndex);
         var vsCode = vs.S == null ? null : code(vs.S.ResourceIndex);
+        Pass depth = null;
+        var dps = shaders.FirstOrDefault(s => s.Type.Contains("DepthOnlyPS"));
+        var dvs = shaders.Where(s => s.Type.Contains("DepthOnlyVS")).OrderBy(s => s.Type.Contains("true") ? 1 : 0).FirstOrDefault();
+        if (dps.S != null && dvs.S != null)
+        {
+            var dpsCode = code(dps.S.ResourceIndex);
+            var dvsCode = code(dvs.S.ResourceIndex);
+            depth = new Pass(dps.Type, Container(dpsCode), BindsOf(dps.S, dpsCode), dvs.Type, Container(dvsCode), BindsOf(dvs.S, dvsCode));
+        }
         return new BasePass(map.ShaderPlatform.ToString(), "FLocalVertexFactory", ps.Type, Container(psCode),
-            vs.Type, Container(vsCode), BindsOf(ps.S, psCode), vs.S == null ? null : BindsOf(vs.S, vsCode));
+            vs.Type, Container(vsCode), BindsOf(ps.S, psCode), vs.S == null ? null : BindsOf(vs.S, vsCode), depth);
     }
 
     /// <summary>The resource table D3D shader code starts with (FShaderResourceTable), entries split into their fields.</summary>

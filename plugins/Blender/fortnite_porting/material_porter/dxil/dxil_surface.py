@@ -10,7 +10,7 @@ class TInt(int):
     uv = None
 
 
-def _vertex_rows(vs_text, mb, collections, notes, material_size=None, scene_buffers=None):
+def _vertex_rows(vs_text, mb, collections, notes, material_size=None, scene_buffers=None, custom_count=None):
     """MATERIAL_TEXCOORD rows the vertex shader writes: {(row, col): value} over leaves uv / lpos / vcol."""
     def vin(sem, row, col):
         if sem == "BUFFER":         # (buffer slot, index)
@@ -25,7 +25,7 @@ def _vertex_rows(vs_text, mb, collections, notes, material_size=None, scene_buff
         return 0
     seen = {}
     sh = Shader(vs_text, vin, mb, collections, stage="vs", notes=notes, material_size=material_size,
-                scene_buffers=scene_buffers)
+                scene_buffers=scene_buffers, custom_count=custom_count)
     # the vertex position is ATTRIBUTE0; other attributes (packed tangents when not fetched) are left at 0
     first = min((i for i, n in sh.sig_in.items() if n == "ATTRIBUTE"), default=None)
 
@@ -68,9 +68,62 @@ def _vertex_rows(vs_text, mb, collections, notes, material_size=None, scene_buff
     return {(r, c): v for (sid, r, c), v in sh.outputs.items() if sid == tc}
 
 
+OUTPUTS = ("base", "metallic", "specular", "roughness", "normal", "emissive", "opacity", "ao", "discard")
+
+
 def surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_model=None, scene_buffers=(None, None)):
-    """scene_buffers: (pixel, vertex) GPUScene registers from the resource tables (binds.scene_buffers)."""
-    """{"base": [3], "metallic", "specular", "roughness", "normal": [3] (world, UE), "emissive": [3], "opacity",
+    """The surface (see _surface). A shader reading per-instance custom data reads it on an instance that has it and
+    the material's defaults elsewhere: both, picked by the instance's count of floats (leaf piccount)."""
+    args = (ps_text, vs_text, hints, scalars, vectors, collections, shading_model, scene_buffers)
+    res = _surface(*args)
+    if not _reads(res, "pic"):
+        return res
+    plain = _surface(*args, custom_count=0)
+    g = res["graph"]
+    has = g.mk("gt", g.mk("leaf", ("piccount",), fake=16.0), 0.5)
+
+    def pick(a, b):
+        if isinstance(a, list):
+            return [pick(x, y) for x, y in zip(a, b)]
+        if not isinstance(a, E) and not isinstance(b, E) and a == b:
+            return a
+        return g.mk("sel", has, a, b)
+    for k in OUTPUTS:
+        if k in res and k in plain:
+            res[k] = pick(res[k], plain[k])
+    res["notes"] = sorted(set(res["notes"]) | set(plain["notes"]))
+    return res
+
+
+def opacity_mask(ps_text, vs_text, hints, scalars, vectors, collections=(), scene_buffers=(None, None)):
+    """A masked material's clip condition (E or bool) from its depth pass, where the base pass doesn't clip."""
+    args = (ps_text, vs_text, hints, scalars, vectors, collections, None, scene_buffers)
+    res = _surface(*args, depth=True)
+    if not _reads(res, "pic"):
+        return res["discard"], res["notes"]
+    plain = _surface(*args, custom_count=0, depth=True)
+    g = res["graph"]
+    has = g.mk("gt", g.mk("leaf", ("piccount",), fake=16.0), 0.5)
+    return g.mk("sel", has, res["discard"], plain["discard"]), res["notes"]
+
+
+def _reads(res, kind):
+    seen, todo = set(), [v for k in OUTPUTS for v in (res.get(k) if isinstance(res.get(k), list) else [res.get(k)])]
+    while todo:
+        e = todo.pop()
+        if not isinstance(e, E) or id(e) in seen:
+            continue
+        seen.add(id(e))
+        if e.op == "leaf" and e.a[0][0] == kind:
+            return True
+        todo.extend(e.a)
+    return False
+
+
+def _surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_model=None, scene_buffers=(None, None),
+             custom_count=None, depth=False):
+    """scene_buffers: (pixel, vertex) GPUScene registers from the resource tables (binds.scene_buffers).
+    {"base": [3], "metallic", "specular", "roughness", "normal": [3] (world, UE), "emissive": [3], "opacity",
     "ao", "unlit": bool, "forward": bool, "discard", "samples": [(slot, dim)], "notes": [...], "graph"}."""
     notes = []
     mb = material_buffer(hints, scalars, vectors)
@@ -80,7 +133,7 @@ def surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_m
     if vs_text:
         try:
             rows = _vertex_rows(vs_text, mb, collections, notes, ps_sizes.get(max(ps_sizes)) if ps_sizes else None,
-                                scene_buffers[1])
+                                scene_buffers[1], custom_count)
         except Unsupported as e:
             notes.append("vertex shader: %s (texcoords read as mesh UVs)" % e)
 
@@ -102,6 +155,9 @@ def surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_m
             return 0
         if sem == "SV_IsFrontFace":
             return 1
+        if depth and sem in ("TEXCOORD6", "TEXCOORD7"):
+            # the depth pass's PixelPosition and PixelPositionExcludingWPO (translated world)
+            return sh.leaf(("wp", col), 0.0) if col < 3 else 1.0
         if sem == "TEXCOORD7":
             return 1.0 if col == 3 else 0.0
         if sem == "VELOCITY_PREV_POS":
@@ -109,7 +165,8 @@ def surface(ps_text, vs_text, hints, scalars, vectors, collections=(), shading_m
         if sem == "SV_PrimitiveID":
             return 0
         raise Unsupported("pixel shader input " + sem)
-    ps = Shader(ps_text, pin, mb, collections, stage="ps", notes=notes, scene_buffers=scene_buffers[0])
+    ps = Shader(ps_text, pin, mb, collections, stage="ps", notes=notes, scene_buffers=scene_buffers[0],
+                custom_count=custom_count)
     ps.run()
     targets = sorted({sid for sid, n in ps.sig_out.items() if n == "SV_Target"})
     out = {(sid, c): v for (sid, r, c), v in ps.outputs.items()}

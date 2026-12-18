@@ -192,6 +192,15 @@ class Builder:
             return self._vec(("lpos",), lambda: env.local_position())[key[1]]
         if kind == "normal":
             return self._vec(("normal",), lambda: self._ue_dir(env._geo().outputs["Normal"]))[key[1]]
+        if kind == "piccount":
+            # the instance's count of custom data floats (instances.py, placement.py), 0 on other objects
+            def count():
+                with tr.at("Parameters"):
+                    n = tr.node("ShaderNodeAttribute", "mp_pic")
+                n.attribute_type = 'INSTANCER'
+                n.attribute_name = "mp_pic"
+                return Val(n.outputs["Fac"], 1)
+            return env.once("attr mp_pic", count)
         if kind in ("dpdx", "dpdy"):
             return self._vec(("deriv", kind), lambda: self._screen_steps()[kind == "dpdy"])[key[1]]
         if kind == "tangent":

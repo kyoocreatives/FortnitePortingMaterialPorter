@@ -236,7 +236,7 @@ class Shader:
     """One run of a pixel (or vertex) shader. inputs(sem, row, col) gives a value for an input element."""
 
     def __init__(self, text, inputs, material_floats, collections=(), stage="ps", notes=None, material_size=None,
-                 scene_buffers=None):
+                 scene_buffers=None, custom_count=None):
         self.g = Graph()
         self.text = text
         self.inputs = inputs
@@ -245,6 +245,8 @@ class Shader:
         self.stage = stage
         # GPUScene buffers by register; the pixel shader's usual ones when the resource table didn't say
         self.scene_buffers = scene_buffers or {0: "instance", 1: "primitive"}
+        # the instance's custom data floats (a plain mesh has none: the material's defaults)
+        self.custom_count = CUSTOM_COUNT if custom_count is None else custom_count
         self.notes = notes if notes is not None else []
         self.blocks, self.order, self.dims, self.cb_sizes = parse(text)
         self.sig_in, self.sig_out = signature(text, "Input"), signature(text, "Output")
@@ -405,8 +407,9 @@ class Shader:
     def cbuffer(self, n, reg, as_int):
         if n == 0:
             vals = [view_value(self, reg * 16 + 4 * c, as_int) for c in range(4)]
-        elif n == 1:
-            # Scene: GPUScene's instance tiling (reg 2), the rest unused by materials
+        elif n == 1 and n != self.material_cb:
+            # Scene: GPUScene's instance tiling (reg 2), the rest unused by materials (a depth pass has no Scene
+            # buffer: its material's is cb1)
             vals = [TILE_LOG2, (1 << TILE_LOG2) - 1, TILE_STRIDE, 0] if reg == 2 else [0, 0, 0, 0]
             if not as_int:
                 vals = [_float(v) for v in vals]
@@ -475,7 +478,7 @@ class Shader:
             if c == 0:
                 return _float(PRIM_ID | (INSTANCE_FLAGS << 20))
             if c == 1:
-                return _float(0 | (CUSTOM_COUNT << 24))
+                return _float(0 | (self.custom_count << 24))
             if c == 2:
                 return 0.0
             return self.leaf(("random",), 0.5)
