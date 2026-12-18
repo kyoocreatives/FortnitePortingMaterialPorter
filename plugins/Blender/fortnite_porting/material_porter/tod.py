@@ -7,7 +7,8 @@ wins), each package as CUE4Parse writes its exports. Out of them (`parse`):
 
     tracks      "<binding>/<property>" -> channels: a colour [R, G, B(, A)], a float [value]
                 (Sun/LightColor, SkyAtmosphere/RayleighScattering, ExponentialHeightFog/...)
-    material    "<dome slot>/<parameter>" -> channels: the sky dome's material tracks (Skydome, SunMoon)
+    material    "<slot>/<parameter>" -> channels: the sky dome's material tracks (Skydome, SunMoon) and
+                the volumetric cloud's (VolumetricCloud)
     collections "<collection path>" -> {"<parameter>": channels}: material parameter collections
     sun         root_roll / root_pitch / root_yaw (SunRoot), sun_angle (the actor's SunAngle)
     components  the actor's components' properties, child over parent ("SkyAtmosphere", "Sun", ...)
@@ -97,7 +98,10 @@ def _sequence(seq, out):
             tp = t.get("Properties", {})
             kind = t.get("Type", "")
             prop = (tp.get("PropertyBinding") or {}).get("PropertyName")
-            slot = (tp.get("MaterialInfo") or {}).get("MaterialSlotName")
+            info = tp.get("MaterialInfo") or {}
+            slot = info.get("MaterialSlotName")
+            if not slot and str(info.get("MaterialType", "")).endswith("VolumetricCloudMaterial"):
+                slot = "VolumetricCloud"   # the cloud component's material (no slot)
             for s in tp.get("Sections", []):
                 sec = at(s)
                 sp = sec.get("Properties", {})
