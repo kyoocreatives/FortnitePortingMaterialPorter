@@ -140,7 +140,13 @@ public partial class MeshExport
                 var effect = Context.Effect(system);
                 // a screen effect goes on the scene's camera, as the game plays it
                 if (effect is MaterialPorter.MaterialPorterMesh { MPEffect: { } node } && MaterialPorter.LensEffects.Is(system, Context.Meta.Provider.Provider))
+                {
                     node["Camera"] = true;
+                    // with the user values its lens blueprints play it with (BouncyBug speed lines: IsLocalView)
+                    if (MaterialPorter.LensEffects.User(system, Context.Meta.Provider.Provider) is { Count: > 0 } user)
+                        node["User"] = node.TryGetValue("User", out var had) && had is Dictionary<string, object> own
+                            ? own.Concat(user).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value) : new Dictionary<string, object>(user);
+                }
                 Meshes.Add(effect);
                 return true;
             }

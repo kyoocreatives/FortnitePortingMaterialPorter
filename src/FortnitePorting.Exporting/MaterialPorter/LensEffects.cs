@@ -17,29 +17,34 @@ public static class LensEffects
     private static readonly Regex Candidate = new("lens|camera", RegexOptions.IgnoreCase);
     private static readonly Regex NotClass = new("^(T|M|MI|MF|SM|SK|S|NS|P|A|AM|MPC|CS|PA)_", RegexOptions.IgnoreCase);
     private static readonly Regex OwnName = new(@"camera_?lens|lens_?effect|screen_?effect|camera_?effect|/camera_effects/", RegexOptions.IgnoreCase);
-    private static HashSet<string>? _systems;
+    // system package -> the user parameters its lens blueprints' components set alike (empty: none or they disagree)
+    private static Dictionary<string, Dictionary<string, object>>? _systems;
     private static readonly object Lock = new();
 
     /// <summary>Whether the game plays this system on the camera.</summary>
     public static bool Is(UObject system, IFileProvider provider)
     {
         var package = system.GetPathName().Split('.')[0];
-        return OwnName.IsMatch(package) || Systems(provider).Contains(package);
+        return OwnName.IsMatch(package) || Systems(provider).ContainsKey(package);
     }
 
-    private static HashSet<string> Systems(IFileProvider provider)
+    /// <summary>The user parameters ("User.x") the game's lens blueprints set on this system, where they all agree.</summary>
+    public static Dictionary<string, object> User(UObject system, IFileProvider provider)
+        => Systems(provider).TryGetValue(system.GetPathName().Split('.')[0], out var user) ? user : [];
+
+    private static Dictionary<string, Dictionary<string, object>> Systems(IFileProvider provider)
     {
         lock (Lock)
             return _systems ??= Find(provider);
     }
 
-    private static HashSet<string> Find(IFileProvider provider)
+    private static Dictionary<string, Dictionary<string, object>> Find(IFileProvider provider)
     {
         var files = provider.Files.Keys.Where(path => path.EndsWith(".uasset", StringComparison.OrdinalIgnoreCase)
             && !path.EndsWith(".o.uasset", StringComparison.OrdinalIgnoreCase)
             && Candidate.IsMatch(path[(path.LastIndexOf('/') + 1)..])
             && !NotClass.IsMatch(path[(path.LastIndexOf('/') + 1)..])).ToList();
-        var found = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+        var found = new ConcurrentDictionary<string, ConcurrentBag<Dictionary<string, object>>>(StringComparer.OrdinalIgnoreCase);
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2) }, file =>
         {
             try
@@ -51,7 +56,7 @@ public static class LensEffects
                 foreach (var component in new[] { "NiagaraComponent", "RootComponent" })
                     if (defaults.GetOrDefault<UObject?>(component) is { } c && c.GetOrDefault<UObject?>("Asset") is { } system)
                     {
-                        found[system.GetPathName().Split('.')[0]] = 0;
+                        found.GetOrAdd(system.GetPathName().Split('.')[0], _ => []).Add(MapReader.UserParameters([c]));
                         break;
                     }
             }
@@ -61,8 +66,18 @@ public static class LensEffects
             }
         });
         Serilog.Log.Information("[Material Porter] screen effects: {Count} system(s) from {Files} lens/camera blueprint(s)", found.Count, files.Count);
-        return found.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return found.ToDictionary(p => p.Key, p => Agreed(p.Value), StringComparer.OrdinalIgnoreCase);
     }
+
+    // the values every blueprint sets alike (a system two blueprints colour differently keeps its own colour)
+    private static Dictionary<string, object> Agreed(IEnumerable<Dictionary<string, object>> sets)
+    {
+        var all = sets.ToList();
+        return all[0].Where(p => all.All(s => s.TryGetValue(p.Key, out var v) && Same(v, p.Value)))
+            .ToDictionary(p => "User." + p.Key, p => p.Value);
+    }
+
+    private static bool Same(object a, object b) => a is float[] x && b is float[] y ? x.SequenceEqual(y) : Equals(a, b);
 
     // its native parent is a lens effect actor (NiagaraLensEffectBase or a game subclass of it)
     private static bool IsLens(UBlueprintGeneratedClass cls)
