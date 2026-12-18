@@ -336,7 +336,10 @@ public sealed class MapReader
         var waterBody = comps.FirstOrDefault(x => x.ExportType.Contains("WaterBody", StringComparison.Ordinal)
                                                   && !x.ExportType.Contains("Mesh", StringComparison.Ordinal));
         if (waterBody != null && !options.Water) { scan.Skip("water bodies"); return; }
-        var waterMaterial = waterBody == null ? null : PathOf(RefChain(waterBody, "WaterMaterial"));
+        // the body component carries the material; a Helios body lists its FortWaterBodyComponentCommon first, which has none
+        var waterMaterial = waterBody == null ? null : comps
+            .Where(x => x.ExportType.Contains("WaterBody", StringComparison.Ordinal) && !x.ExportType.Contains("Mesh", StringComparison.Ordinal))
+            .Select(x => PathOf(RefChain(x, "WaterMaterial"))).FirstOrDefault(x => x != null);
 
         // a building's skin: texture data by layer, on its main mesh
         var mainName = RefChain(actor, "StaticMeshComponent")?.Name ?? rootName;
