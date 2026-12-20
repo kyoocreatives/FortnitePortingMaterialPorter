@@ -108,24 +108,30 @@ def ensure_uvs(mesh, material):
     the remaining streams with it). So each UV map the material reads that the mesh lacks becomes a
     copy of the mesh's last one (Blender samples one texel from a missing map). A mesh with no UV map
     gets none, and mesh data is shared by its instances, so one that has the map is left alone."""
+    return copy_last_uv(mesh, uvs_read(material))
+
+
+def copy_last_uv(mesh, names):
+    """The UV maps in `names` the mesh lacks, made as copies of its last one (UE's clamp); returns them."""
     layers = mesh.uv_layers
     count = len(layers)
-    if not count:
-        return
-    missing = [n for n in sorted(uvs_read(material)) if n not in layers]
-    if not missing or not len(mesh.loops):
-        return
+    missing = [n for n in sorted(names) if n and n not in layers]
+    if not count or not missing or not len(mesh.loops):
+        return []
     import numpy
     buf = numpy.empty(len(mesh.loops) * 2, dtype=numpy.float32)
     layers[count - 1].data.foreach_get("uv", buf)
+    made = []
     for name in missing:
         try:
             layer = layers.new(name=name, do_init=False)
         except RuntimeError:        # Blender's limit of eight UV maps
-            return
+            layer = None
         if layer is None:
-            return
+            return made
         layer.data.foreach_set("uv", buf)
+        made.append(name)
+    return made
 
 
 def ensure_slot_uvs(slot, material):

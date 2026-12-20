@@ -2,7 +2,7 @@
 active slot, the same material then in each other selected mesh's active slot. What the material reads off a mesh is
 made on them when missing: a landscape material's layers, in weightmap images the meshes share (weightmaps: three
 layers to an image, unpainted, every one of them in the material, ready to paint), other geometry attributes it
-samples, and its UV maps (copies of the first)."""
+samples, and its UV maps (copies of the last, as UE clamps)."""
 import bpy
 
 from ..logger import Log
@@ -166,8 +166,12 @@ def make_attributes(obj, material):
             continue
         mesh.color_attributes.new(name, 'FLOAT_COLOR', 'POINT')
         made.add(name)
-    for name in sorted(uvs - {"mp_weights"}):
-        if name and name not in mesh.uv_layers:
+    # UE reads a UV channel the mesh lacks from its last one
+    from .placement import copy_last_uv
+    uvs -= {"mp_weights"}
+    made.update(copy_last_uv(mesh, uvs))
+    for name in sorted(uvs):
+        if name and name not in mesh.uv_layers:     # a mesh with no UV map at all
             mesh.uv_layers.new(name=name)
             made.add(name)
     if "mp_tangent" in attributes and "mp_tangent" not in mesh.attributes:
