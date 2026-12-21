@@ -11,7 +11,8 @@ a cell is one strand's Voronoi cell (scale 1) in the strand coordinate p = surfa
     Shells            int, 1..64          layers above the surface (the lowest is drawn whole: dark roots in gaps)
     Length            metres, 0..1        how far the last layer sits from the surface
     Gravity           of Length, -1..1    tips pushed down (object -Z) by Gravity * Length * n^2
-    Density           1..5000             strands across one UV unit (one object unit without UVs)
+    Density           1..5000             strands across one metre (object unit): the coordinate is METRIC_UV, the
+                                          UV map rescaled per UV island to the island's size on the mesh
     Thickness         of a cell, 0..1     strand radius = Thickness / 2 cells at the root, a fifth of that at the tip
     Length Variation  0..1                a strand with random value r (its cell's red) ends at n = 1 - r * Length Variation
     Root Shadow       0..1                mixed toward black diffuse by Root Shadow * (1 - n)
@@ -65,12 +66,14 @@ ATTRS = {name: (attr, axis) for attr, names in PACKED.items() for axis, name in 
 LABELS = {"Length Variation": "Variation"}
 STRANDS_REV = 3                    # MP Fur Strands revision (2: clumping, 3: curl and shading); an older one is rebuilt
 ROOT = "mp_fur_root"                # surface point of a layer's vertex (meshes without UVs)
+METRIC_UV = "mp_fur_uv_m"           # the strands' UV map: the active one, each island scaled to object units
+WORLD = "mp_fur_world"              # on a zone's group: Density is per metre (METRIC_UV); without it, per UV unit
 
 INPUTS = (  # name, kind, default, min, max, description
     ("Shells", 'NodeSocketInt', 16, 1, 64, "How many layers above the surface"),
     ("Length", 'NodeSocketFloat', 0.02, 0.0, 1.0, "How long the fur is (metres)"),
     ("Gravity", 'NodeSocketFloat', 0.0, -1.0, 1.0, "How much the tips droop (of the length)"),
-    ("Density", 'NodeSocketFloat', 1500.0, 1.0, 5000.0, "Strands across one UV unit (one object unit without UVs)"),
+    ("Density", 'NodeSocketFloat', 1500.0, 1.0, 5000.0, "Strands across one metre"),
     ("Thickness", 'NodeSocketFloat', 0.6, 0.0, 1.0, "How thick a strand is at the root (of its cell)"),
     ("Length Variation", 'NodeSocketFloat', 0.3, 0.0, 1.0, "How much shorter some strands are"),
     ("Root Shadow", 'NodeSocketFloat', 0.5, 0.0, 1.0, "How much darker the fur is at the root"),
@@ -84,8 +87,7 @@ INPUTS = (  # name, kind, default, min, max, description
     ("Curl", 'NodeSocketFloat', 0.0, 0.0, 1.0, "How much strands twist and kink along their length (wool, cotton)"),
 )
 
-# Shell Fur > Preset: input values. Density here is strands per metre; apply_preset turns it into
-# strands per UV unit from the fur faces' size in their UVs. Tuned on a 0.3 m sphere and a 2 m plane.
+# Shell Fur > Preset: input values. Density is strands per metre (apply_preset times the object's scale). Tuned on a 0.3 m sphere and a 2 m plane.
 _PRESET_KEYS = ("Shells", "Length", "Gravity", "Density", "Thickness", "Length Variation", "Root Shadow", "Smoothness",
                 "Subsurface", "Tip Lightness", "Flow Strength", "Flow Scale", "Clumping", "Clump Size", "Curl")
 PRESETS = {name: dict(zip(_PRESET_KEYS, values)) for name, values in (
@@ -375,6 +377,7 @@ def _fur_group(obj, pairs, use_uv, zone):
     elif old is not None:
         old.name = name + " (old)"     # another object's copy may still use it; this one's is replaced
     t = bpy.data.node_groups.new(name, 'GeometryNodeTree')
+    t[WORLD] = 1
     t.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
     for nm, kind, default, lo, hi, desc in INPUTS:
         s = t.interface.new_socket(nm, in_out='INPUT', socket_type=kind)
@@ -702,7 +705,10 @@ def zone_modifier(obj, index=None):
 def _build(obj, zone, marked):
     """(Re)build a zone's modifier for its marked faces, keeping the values of inputs it already had."""
     me = obj.data
-    use_uv = me.uv_layers.active.name if me.uv_layers.active else ""
+    src = next((u.name for u in (me.uv_layers.active,) + tuple(me.uv_layers) if u is not None and u.name != METRIC_UV), "")
+    mod = obj.modifiers.get(zone["modifier"])
+    old_uv = _group_uv(mod)
+    use_uv = _metric_uv(me, src) if src else ""
     # each material used by a fur face, with its twin
     import numpy as np
     mi = np.zeros(len(me.polygons), np.int32)
@@ -717,7 +723,6 @@ def _build(obj, zone, marked):
         if twin.name not in [m.name for m in me.materials if m]:
             me.materials.append(twin)     # in a slot so it can be edited; no face of the mesh uses it
         pairs.append((base, twin))
-    mod = obj.modifiers.get(zone["modifier"])
     keep = {}
     if mod is not None and mod.node_group is not None:
         keep = {it.name: _get_input(mod, it.identifier) for it in mod.node_group.interface.items_tree
@@ -725,6 +730,9 @@ def _build(obj, zone, marked):
         if "Curl" not in keep and keep.get("Density") is not None:
             # before Curl, strand cells were a fifth of 1 / Density (the Voronoi's default scale 5)
             keep["Density"] = min(5000.0, keep["Density"] * 5.0)
+        if not mod.node_group.get(WORLD) and old_uv and keep.get("Density") is not None:
+            # per UV unit before: per metre now, from the zone's size in its old UVs (same look on average)
+            keep["Density"] = min(5000.0, max(1.0, keep["Density"] / _uv_metres(me, old_uv, marked)))
         # values stay by socket identifier, so an input new to this fur would take an old one's value
         for nm, _kind, default, *_ in INPUTS:
             keep.setdefault(nm, default)
@@ -765,7 +773,7 @@ def _zone_outdated(obj, zone):
     if mod is None or mod.node_group is None:
         return False
     have = {it.name for it in mod.node_group.interface.items_tree if it.item_type == 'SOCKET' and it.in_out == 'INPUT'}
-    return any(nm not in have for nm, *_ in INPUTS)
+    return any(nm not in have for nm, *_ in INPUTS) or (not mod.node_group.get(WORLD) and len(obj.data.uv_layers) > 0)
 
 
 def outdated(obj):
@@ -808,24 +816,96 @@ def apply_preset(obj, name, index=None):
 
 
 def _metres_per_unit(obj, zone):
-    """Metres across one unit of the strands' coordinate on the zone's faces: the UV map's (from their
-    area in the world and in UV), or the object's own units without UVs."""
-    me = obj.data
-    scale = sum(abs(s) for s in obj.matrix_world.to_scale()) / 3.0
-    uv = me.uv_layers.active
+    """Metres across one unit of the strands' coordinate (METRIC_UV or the root position): the object's scale."""
+    return sum(abs(v) for v in obj.matrix_world.to_scale()) / 3.0
+
+
+def _group_uv(mod):
+    """The UV map a zone's twins read ("" for none or no modifier)."""
+    for n in (mod.node_group.nodes if mod is not None and mod.node_group is not None else ()):
+        if n.bl_idname == "GeometryNodeSetMaterial":
+            m = n.inputs["Material"].default_value
+            if m is not None and TWIN in m:
+                return str(m.get("mp_fur_uv", ""))
+    return ""
+
+
+def _uv_areas(me, uv):
+    """Per polygon: area on the mesh (object units) and in the UV map `uv`."""
+    import numpy as np
+    npoly, nl = len(me.polygons), len(me.loops)
+    area = np.empty(npoly, np.float64)
+    me.polygons.foreach_get("area", area)
+    co = np.empty(nl * 2, np.float32)
+    uv.uv.foreach_get("vector", co)
+    co = co.reshape(-1, 2).astype(np.float64)
+    start = np.empty(npoly, np.int32)
+    me.polygons.foreach_get("loop_start", start)
+    total = np.empty(npoly, np.int32)
+    me.polygons.foreach_get("loop_total", total)
+    poly = np.repeat(np.arange(npoly), total)
+    nxt = np.arange(nl) + 1
+    last = start + total - 1
+    nxt[last] = start
+    cross = co[:, 0] * co[nxt, 1] - co[nxt, 0] * co[:, 1]
+    flat = np.zeros(npoly)
+    np.add.at(flat, poly, cross)
+    return area, np.abs(flat) / 2.0, poly, nxt, co
+
+
+def _uv_metres(me, uv_name, marked):
+    """Object units across one UV unit on the marked faces, on average (1 without that UV map)."""
+    uv = me.uv_layers.get(uv_name)
     if uv is None:
-        return scale
-    marked = _marks(me, zone)
-    world = flat = 0.0
-    for p in me.polygons:
-        if not marked[p.index]:
-            continue
-        world += p.area
-        pts = [uv.uv[i].vector for i in p.loop_indices]
-        flat += abs(sum(pts[i - 1].x * pts[i].y - pts[i].x * pts[i - 1].y for i in range(len(pts)))) / 2.0
-    if flat <= 0.0 or world <= 0.0:
-        return scale
-    return (world / flat) ** 0.5 * scale
+        return 1.0
+    area, flat, *_ = _uv_areas(me, uv)
+    w, f = area[marked].sum(), flat[marked].sum()
+    return float((w / f) ** 0.5) if w > 0 and f > 0 else 1.0
+
+
+def _metric_uv(me, src):
+    """METRIC_UV written from UV map `src`: each UV island scaled by its object-unit size per UV unit, so strands
+    keep one size over islands of different texel density (the pattern already breaks at UV seams). Returns its name."""
+    import numpy as np
+    uv = me.uv_layers[src]
+    area, flat, poly, nxt, co = _uv_areas(me, uv)
+    nl = len(me.loops)
+    vi = np.empty(nl, np.int32)
+    me.loops.foreach_get("vertex_index", vi)
+    # faces meet in UV where an edge's two corners have the same UVs on both sides
+    q = np.round(co * 1e5).astype(np.int64)
+    a, b = vi, vi[nxt]
+    swap = a > b
+    qa = np.where(swap[:, None], q[nxt], q)
+    qb = np.where(swap[:, None], q, q[nxt])
+    key = np.column_stack((np.minimum(a, b), np.maximum(a, b), qa, qb))
+    _, inv, counts = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    order = np.argsort(inv, kind="stable")
+    first = np.searchsorted(inv[order], inv[order])
+    pair = (counts[inv[order]] >= 2) & (np.arange(nl) != first)
+    f0, f1 = poly[order[first[pair]]], poly[order[pair]]
+    label = np.arange(len(me.polygons))
+    while True:
+        m = np.minimum(label[f0], label[f1])
+        new = label.copy()
+        np.minimum.at(new, f0, m)
+        np.minimum.at(new, f1, m)
+        new = new[new]
+        if np.array_equal(new, label):
+            break
+        label = new
+    w = np.bincount(label, area, len(label))
+    f = np.bincount(label, flat, len(label))
+    mean = (area.sum() / flat.sum()) ** 0.5 if flat.sum() > 0 else 1.0
+    scale = np.where((w > 0) & (f > 1e-12), np.sqrt(w / np.maximum(f, 1e-30)), mean)
+    out = me.uv_layers.get(METRIC_UV)
+    if out is None:
+        active = me.uv_layers.active_index
+        out = me.uv_layers.new(name=METRIC_UV, do_init=False)
+        me.uv_layers.active_index = active
+    out.uv.foreach_set("vector", (co * scale[label[poly]][:, None]).astype(np.float32).ravel())
+    return out.name
 
 
 def _get_input(mod, identifier):
