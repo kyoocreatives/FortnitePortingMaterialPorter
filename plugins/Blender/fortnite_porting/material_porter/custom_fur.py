@@ -400,7 +400,11 @@ def _fur_group(obj, pairs, use_uv, zone):
     fur.inputs["Name"].default_value = zone["faces"]
     sep = node("GeometryNodeSeparateGeometry", domain='FACE')
     L.new(gi.outputs["Geometry"], sep.inputs["Geometry"]); L.new(fur.outputs["Attribute"], sep.inputs["Selection"])
-    geo = sep.outputs["Selection"]
+    # an earlier zone's join left mp_fur_layer (0) on every point; Realize would keep it over the copies' own
+    clear = node("GeometryNodeRemoveAttribute")
+    clear.inputs["Name"].default_value = "mp_fur_layer"
+    L.new(sep.outputs["Selection"], clear.inputs["Geometry"])
+    geo = clear.outputs[0]
     if not use_uv:
         pos = node("GeometryNodeInputPosition", -250)
         geo = store(geo, ROOT, pos.outputs[0], 'FLOAT_VECTOR')
