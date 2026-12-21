@@ -28,6 +28,10 @@ a cell is one strand's Voronoi cell (scale 1) in the strand coordinate p = surfa
     Curl              0..1                each clump winds as one lock: offset A (cos(a + w n) - cos a,
                                           sin(a + w n) - sin a), A = 0.3 Curl Clump Size cells,
                                           w = 2 pi (0.75 + 2 Curl), a = 2 pi * the clump's random value (red)
+    Softness          0..1                light diffused under the strands, energy and colour kept: Subsurface Weight
+                                          max(Subsurface, s), scale Length (1 + 3 s) + 0.01 s m; Root Shadow times
+                                          1 - 0.4 s; the normal's lean times 1 - 0.5 s; Sheen Weight + 0.15 s tinted
+                                          toward the base colour by s, Sheen Roughness 0.5 + 0.5 s
 Zones: an object can have several furs, each with its own faces, modifier and inputs (a wool collar and short
 sleeves). Zone k (from 0) marks its faces with FUR + suffix and runs MODIFIER + suffix, suffix "" for k = 0 and
 ".001", ".002".. after; a face is in one zone at most. obj[ZONES_KEY] lists them (JSON, for the UE bridge too); a fur
@@ -50,7 +54,7 @@ ACTIVE_KEY = "mp_custom_fur_active"  # the zone the panel edits (index)
 GROUP = "MP Custom Fur "            # + object name + suffix: a zone's node group
 STRANDS = "MP Fur Strands"          # shader group that cuts a layer into strands
 TWIN = "mp_fur_twin_of"             # on a fur twin material: the material it twins
-TWIN_REV = 2                        # fur twin revision (2: smoothness, subsurface, tip lightness)
+TWIN_REV = 3                        # fur twin revision (2: smoothness, subsurface, tip lightness; 3: softness)
 LAYER = "mp_shell_layer_n"          # layer height, 0 at the root, 1 at the tip
 COMB = "mp_fur_comb"                # the flow's unit direction along the surface (object space)
 # Inputs the shader reads, three to a vector point attribute (EEVEE allows a material few attributes):
@@ -59,11 +63,12 @@ FLOOR = "floor"
 PACKED = {"mp_fur_shape": ("Density", "Thickness", "Length Variation"),
           "mp_fur_clumps": ("Clumping", "Clump Size", "Curl"),
           "mp_fur_look": ("Root Shadow", "Smoothness", "Subsurface"),
-          "mp_fur_tone": ("Tip Lightness", "Length", FLOOR)}
+          "mp_fur_tone": ("Tip Lightness", "Length", FLOOR),
+          "mp_fur_soft": ("Softness",)}
 ATTRS = {name: (attr, axis) for attr, names in PACKED.items() for axis, name in enumerate(names)}
 # sidebar labels that fit its width (the socket names stay: existing furs' modifiers use them)
 LABELS = {"Length Variation": "Variation"}
-STRANDS_REV = 3                    # MP Fur Strands revision (2: clumping, 3: curl and shading); an older one is rebuilt
+STRANDS_REV = 4                    # MP Fur Strands revision (2: clumping, 3: curl and shading, 4: softness); an older one is rebuilt
 ROOT = "mp_fur_root"                # surface point of a layer's vertex (meshes without UVs)
 
 INPUTS = (  # name, kind, default, min, max, description
@@ -82,20 +87,21 @@ INPUTS = (  # name, kind, default, min, max, description
     ("Clumping", 'NodeSocketFloat', 0.3, 0.0, 1.0, "How much strands gather into clumps toward their tips"),
     ("Clump Size", 'NodeSocketFloat', 8.0, 1.0, 100.0, "How many strands across a clump"),
     ("Curl", 'NodeSocketFloat', 0.0, 0.0, 1.0, "How much strands twist and kink along their length (wool, cotton)"),
+    ("Softness", 'NodeSocketFloat', 0.0, 0.0, 1.0, "How soft and velvety the fur reads: light diffuses under the strands (soft shadows), lighter roots, smoother strands"),
 )
 
 # Shell Fur > Preset: input values. Density here is strands per metre; apply_preset turns it into
 # strands per UV unit from the fur faces' size in their UVs. Tuned on a 0.3 m sphere and a 2 m plane.
 _PRESET_KEYS = ("Shells", "Length", "Gravity", "Density", "Thickness", "Length Variation", "Root Shadow", "Smoothness",
-                "Subsurface", "Tip Lightness", "Flow Strength", "Flow Scale", "Clumping", "Clump Size", "Curl")
+                "Subsurface", "Tip Lightness", "Flow Strength", "Flow Scale", "Clumping", "Clump Size", "Curl", "Softness")
 PRESETS = {name: dict(zip(_PRESET_KEYS, values)) for name, values in (
-    ("Wool", (32, 0.02, 0.0, 800, 1.5, 0.35, 0.35, 0.8, 0.0, 0.1, 2.0, 5000.0, 0.8, 6.0, 0.2)),
-    ("Curl Wool", (32, 0.007, 0.0, 925, 1.0, 1.0, 0.2, 0.0, 0.0, 0.05, 0.05, 8.0, 0.2, 5.0, 0.5)),
-    ("Cotton", (24, 0.03, 0.0, 500, 0.95, 0.6, 0.45, 0.0, 0.5, 0.25, 0.05, 8.0, 0.4, 5.0, 0.35)),
-    ("Short Animal Fur", (24, 0.015, 0.1, 600, 0.6, 0.3, 0.6, 0.6, 0.2, 0.1, 0.6, 3.0, 0.4, 5.0, 0.0)),
-    ("Long Animal Fur", (48, 0.08, 0.3, 300, 0.7, 0.4, 0.7, 0.7, 0.25, 0.2, 0.8, 2.0, 0.75, 8.0, 0.05)),
-    ("Plush", (32, 0.012, 0.0, 800, 0.85, 0.1, 0.35, 0.8, 0.35, 0.1, 0.1, 3.0, 0.15, 6.0, 0.0)),
-    ("Moss / Grass Carpet", (24, 0.03, 0.0, 250, 0.8, 0.7, 0.75, 0.25, 0.3, 0.4, 0.3, 10.0, 0.6, 4.0, 0.2)),
+    ("Wool", (32, 0.02, 0.0, 800, 1.5, 0.35, 0.35, 0.8, 0.0, 0.1, 2.0, 5000.0, 0.8, 6.0, 0.2, 0.5)),
+    ("Curl Wool", (32, 0.007, 0.0, 925, 1.0, 1.0, 0.2, 0.0, 0.0, 0.05, 0.05, 8.0, 0.2, 5.0, 0.5, 0.5)),
+    ("Cotton", (24, 0.03, 0.0, 500, 0.95, 0.6, 0.45, 0.0, 0.5, 0.25, 0.05, 8.0, 0.4, 5.0, 0.35, 0.6)),
+    ("Short Animal Fur", (24, 0.015, 0.1, 600, 0.6, 0.3, 0.6, 0.6, 0.2, 0.1, 0.6, 3.0, 0.4, 5.0, 0.0, 0.3)),
+    ("Long Animal Fur", (48, 0.08, 0.3, 300, 0.7, 0.4, 0.7, 0.7, 0.25, 0.2, 0.8, 2.0, 0.75, 8.0, 0.05, 0.3)),
+    ("Plush", (32, 0.012, 0.0, 800, 0.85, 0.1, 0.35, 0.8, 0.35, 0.1, 0.1, 3.0, 0.15, 6.0, 0.0, 0.8)),
+    ("Moss / Grass Carpet", (24, 0.03, 0.0, 250, 0.8, 0.7, 0.75, 0.25, 0.3, 0.4, 0.3, 10.0, 0.6, 4.0, 0.2, 0.2)),
 )}
 
 
@@ -104,7 +110,7 @@ def _log(message):
 
 
 # ------------------------------------------------------------------ the strands (shader)
-STRAND_OUTPUTS = ("Alpha", "Shade", "Normal", "Roughness", "Sheen", "Subsurface", "Scale", "Tip")
+STRAND_OUTPUTS = ("Alpha", "Shade", "Normal", "Roughness", "Sheen", "Subsurface", "Scale", "Tip", "Sheen Roughness", "Softness")
 
 
 def strands_group():
@@ -170,6 +176,7 @@ def strands_group():
     clump, clump_size = attr("Clumping", -950), attr("Clump Size", -1100)
     curl, smooth = attr("Curl", -1250), attr("Smoothness", -1400)
     sss, length, tip = attr("Subsurface", -1550), attr("Length", -1700), attr("Tip Lightness", -1850)
+    soft = attr("Softness", -2150)
     # coordinate in strand units
     p0 = vmath('SCALE', gi.outputs["Vector"], None, -1150, 200, scale=density)
     inv = math('DIVIDE', 1.0, clump_size, -1000, -150)
@@ -227,11 +234,15 @@ def strands_group():
     short = math('LESS_THAN', n, reach, 650, 150)
     alpha = math('MAXIMUM', math('MULTIPLY', inside, short, 650, 0), attr(FLOOR, -2000), 750, 0)
     L.new(alpha, go.inputs["Alpha"])
-    dark = math('MULTIPLY', shadow, math('SUBTRACT', 1.0, n, 500, -600), 700, -600, clamp=True)
+    # Softness lightens the roots: Root Shadow * (1 - n) * (1 - 0.4 Softness)
+    dark = math('MULTIPLY', math('MULTIPLY', shadow, math('SUBTRACT', 1.0, n, 500, -600), 600, -600),
+                math('SUBTRACT', 1.0, math('MULTIPLY', soft, 0.4, 450, -700), 600, -700), 700, -600, clamp=True)
     L.new(dark, go.inputs["Shade"])
     # Normal: the surface's, tilted by 1 - Smoothness toward the comb (the flow's direction along the
     # surface, world space) and a random direction per strand, so rough fur breaks up the light
-    rough = math('SUBTRACT', 1.0, smooth, 700, -750, clamp=True)
+    # (1 - Smoothness) (1 - 0.5 Softness): soft fur leans its normal less
+    rough = math('MULTIPLY', math('SUBTRACT', 1.0, smooth, 600, -750, clamp=True),
+                 math('SUBTRACT', 1.0, math('MULTIPLY', soft, 0.5, 450, -800), 600, -800, clamp=True), 700, -750)
     comb = N.new("ShaderNodeAttribute"); comb.attribute_type = 'GEOMETRY'; comb.attribute_name = COMB
     comb.location = (-1300, -2150)
     to_world = N.new("ShaderNodeVectorTransform"); to_world.vector_type = 'VECTOR'
@@ -243,9 +254,15 @@ def strands_group():
                  vmath('SCALE', jitter, None, 650, -1550, scale=math('MULTIPLY', rough, 0.8, 500, -1850)), 800, -1450)
     L.new(vmath('NORMALIZE', vmath('ADD', gi.outputs["Normal"], lean, 950, -1450), None, 1100, -1450), go.inputs["Normal"])
     L.new(math('SUBTRACT', 1.0, math('MULTIPLY', smooth, 0.7, 550, -900), 700, -900), go.inputs["Roughness"])
-    L.new(math('MULTIPLY', smooth, 0.5, 700, -1050), go.inputs["Sheen"])
-    L.new(sss, go.inputs["Subsurface"])
-    L.new(length, go.inputs["Scale"])
+    # sheen 0.5 Smoothness + 0.15 Softness, broader (rougher) with Softness
+    L.new(math('ADD', math('MULTIPLY', smooth, 0.5, 550, -1050), math('MULTIPLY', soft, 0.15, 550, -1100), 700, -1050, clamp=True),
+          go.inputs["Sheen"])
+    L.new(math('ADD', math('MULTIPLY', soft, 0.5, 550, -2250), 0.5, 700, -2250), go.inputs["Sheen Roughness"])
+    L.new(soft, go.inputs["Softness"])
+    # Softness diffuses light under the strands (subsurface of the base colour): soft shadows, energy kept
+    L.new(math('MAXIMUM', sss, soft, 700, -2350), go.inputs["Subsurface"])
+    L.new(math('ADD', math('MULTIPLY', length, math('ADD', math('MULTIPLY', soft, 3.0, 400, -2450), 1.0, 550, -2450), 700, -2450),
+               math('MULTIPLY', soft, 0.01, 550, -2550), 850, -2450), go.inputs["Scale"])
     L.new(math('MULTIPLY', tip, n, 700, -1200), go.inputs["Tip"])
     return t
 
@@ -304,7 +321,8 @@ def _dress(twin):
     """The twin's Principled BSDFs read the strands' Roughness, Sheen, Subsurface, Normal and Tip
     lightness; without one, Tip mixes the whole layer toward white or black.
     Done once per twin (TWIN_REV), so a twin made by an older version is brought up to date."""
-    if twin.get("mp_fur_rev", 1) >= TWIN_REV or twin.node_tree is None:
+    rev = twin.get("mp_fur_rev", 1)
+    if rev >= TWIN_REV or twin.node_tree is None:
         return
     t = twin.node_tree
     g = next((n for n in t.nodes if n.bl_idname == "ShaderNodeGroup" and n.node_tree is not None
@@ -313,6 +331,37 @@ def _dress(twin):
         return
     g.node_tree = strands_group()
     twin["mp_fur_rev"] = TWIN_REV
+    if rev < 2:
+        _dress_look(t, g)
+    _dress_soft(t, g)
+
+
+def _dress_soft(t, g):
+    """Softness on each Principled BSDF: its sheen roughness, and its sheen tinted toward its base colour by Softness
+    (its subsurface weight and scale already come from the strands)."""
+    N, L = t.nodes, t.links
+    out = g.outputs
+    for b in [n for n in N if n.bl_idname == "ShaderNodeBsdfPrincipled"]:
+        bx, by = b.location
+        for link in list(b.inputs["Sheen Roughness"].links):
+            L.remove(link)
+        L.new(out["Sheen Roughness"], b.inputs["Sheen Roughness"])
+        sheen = N.new("ShaderNodeMix"); sheen.data_type = 'RGBA'; sheen.label = "fur sheen tint"; sheen.location = (bx, by + 250)
+        s_a, s_b = (next(s for s in sheen.inputs if s.name == nm and s.type == 'RGBA') for nm in ("A", "B"))
+        s_a.default_value = b.inputs["Sheen Tint"].default_value
+        base = b.inputs["Base Color"]
+        if base.is_linked:
+            L.new(base.links[0].from_socket, s_b)
+        else:
+            s_b.default_value = base.default_value
+        L.new(out["Softness"], sheen.inputs[0])
+        for link in list(b.inputs["Sheen Tint"].links):
+            L.remove(link)
+        L.new(next(s for s in sheen.outputs if s.type == 'RGBA'), b.inputs["Sheen Tint"])
+
+
+def _dress_look(t, g):
+    """Revision 2: Roughness, Sheen, Subsurface, Normal and Tip from the strands."""
     N, L = t.nodes, t.links
     out = g.outputs
     gx, gy = g.location
