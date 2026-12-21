@@ -529,128 +529,6 @@ class FPMP_PT_EffectControls(bpy.types.Panel):
                 col.prop(root, '["%s"]' % name, text=name.split(".", 1)[1])
 
 
-class FPMP_OT_AddShellFur(bpy.types.Operator):
-    """Shell fur on the selected faces of the active mesh (select them in Edit Mode)"""
-    bl_idname = "fpmp.add_shell_fur"
-    bl_label = "Add Shell Fur to Selected Faces"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        return context.active_object is not None and context.active_object.type == 'MESH'
-
-    def execute(self, context):
-        from ..material_porter import custom_fur
-        obj = context.active_object
-        was_edit = obj.mode == 'EDIT'
-        if was_edit:
-            bpy.ops.object.mode_set(mode='OBJECT')      # flushes the edit-mode selection to the mesh
-        try:
-            msg = custom_fur.add_fur(obj)
-        except ValueError as e:
-            self.report({'WARNING'}, str(e))
-            return {'CANCELLED'}
-        finally:
-            if was_edit:
-                bpy.ops.object.mode_set(mode='EDIT')
-        self.report({'INFO'}, msg)
-        return {'FINISHED'}
-
-
-class FPMP_OT_RemoveShellFur(bpy.types.Operator):
-    """The active mesh's custom shell fur removed"""
-    bl_idname = "fpmp.remove_shell_fur"
-    bl_label = "Remove Shell Fur"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        obj = context.active_object
-        return obj is not None and obj.type == 'MESH' and obj.mode == 'OBJECT'
-
-    def execute(self, context):
-        from ..material_porter import custom_fur
-        self.report({'INFO'}, custom_fur.remove_fur(context.active_object))
-        return {'FINISHED'}
-
-
-def _fur_presets(self, context):
-    from ..material_porter import custom_fur
-    return [(name, name, "") for name in custom_fur.PRESETS]
-
-
-class FPMP_OT_ShellFurPreset(bpy.types.Operator):
-    """Set all the shell fur inputs for a kind of fur"""
-    bl_idname = "fpmp.shell_fur_preset"
-    bl_label = "Shell Fur Preset"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    preset: bpy.props.EnumProperty(items=_fur_presets)
-
-    @classmethod
-    def poll(cls, context):
-        from ..material_porter import custom_fur
-        obj = context.active_object
-        return obj is not None and custom_fur.MODIFIER in obj.modifiers
-
-    def execute(self, context):
-        from ..material_porter import custom_fur
-        self.report({'INFO'}, custom_fur.apply_preset(context.active_object, self.preset))
-        return {'FINISHED'}
-
-
-class FPMP_OT_UpdateShellFur(bpy.types.Operator):
-    """Rebuild shell fur made by an older version, so it gets the newer inputs (values kept)"""
-    bl_idname = "fpmp.update_shell_fur"
-    bl_label = "Update Shell Fur"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    def execute(self, context):
-        from ..material_porter import custom_fur
-        done = custom_fur.upgrade_all()
-        self.report({'INFO'}, "Updated %d furs" % len(done))
-        return {'FINISHED'}
-
-
-class FPMP_MT_ShellFurPresets(bpy.types.Menu):
-    bl_label = "Preset"
-    bl_idname = "FPMP_MT_shell_fur_presets"
-
-    def draw(self, context):
-        from ..material_porter import custom_fur
-        for name in custom_fur.PRESETS:
-            self.layout.operator(FPMP_OT_ShellFurPreset.bl_idname, text=name).preset = name
-
-
-class FPMP_PT_ShellFur(bpy.types.Panel):
-    bl_label = "Shell Fur"
-    bl_idname = "FPMP_PT_shell_fur"
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "Fortnite Porting"
-    bl_order = 3
-
-    @classmethod
-    def poll(cls, context):
-        from ..material_porter import custom_fur
-        obj = context.active_object
-        return obj is not None and obj.type == 'MESH' and (obj.mode == 'EDIT' or custom_fur.MODIFIER in obj.modifiers)
-
-    def draw(self, context):
-        from ..material_porter import custom_fur
-        obj = context.active_object
-        layout = self.layout
-        if obj.mode == 'EDIT':
-            layout.operator(FPMP_OT_AddShellFur.bl_idname, icon='ADD')
-        if custom_fur.MODIFIER in obj.modifiers:
-            if custom_fur.outdated(obj):
-                layout.operator(FPMP_OT_UpdateShellFur.bl_idname, icon='FILE_REFRESH')
-            layout.menu(FPMP_MT_ShellFurPresets.bl_idname, icon='PRESET')
-            custom_fur.draw_inputs(layout, obj)
-            if obj.mode == 'OBJECT':        # Remove needs Object Mode: hidden, not greyed
-                layout.operator(FPMP_OT_RemoveShellFur.bl_idname, icon='X')
-
-
 def _get_animated(scene):
     from ..material_porter import material_time
     return material_time.is_animated(scene)
@@ -661,9 +539,7 @@ def _set_animated(scene, on):
     material_time.set_animated(on, scene)
 
 
-classes = (FPMP_OT_ConvertExact, FPMP_OT_RemoveWrap, FPMP_OT_ReplayEffect, FPMP_OT_EffectToCamera, FPMP_OT_MaterialAnimation, FPMP_OT_BakeRVT, FPMP_OT_RoadFromCurve, FPMP_OT_RestoreLandscape, FPMP_PT_Effect, FPMP_PT_EffectControls, FPMP_PT_Exact, FPMP_OT_CreatureRig, FPMP_OT_OfficialRig, FPMP_OT_VehicleRig, FPMP_OT_LegoRig,
-           FPMP_OT_AddShellFur, FPMP_OT_RemoveShellFur, FPMP_OT_ShellFurPreset, FPMP_OT_UpdateShellFur,
-           FPMP_MT_ShellFurPresets, FPMP_PT_ShellFur)
+classes = (FPMP_OT_ConvertExact, FPMP_OT_RemoveWrap, FPMP_OT_ReplayEffect, FPMP_OT_EffectToCamera, FPMP_OT_MaterialAnimation, FPMP_OT_BakeRVT, FPMP_OT_RoadFromCurve, FPMP_OT_RestoreLandscape, FPMP_PT_Effect, FPMP_PT_EffectControls, FPMP_PT_Exact, FPMP_OT_CreatureRig, FPMP_OT_OfficialRig, FPMP_OT_VehicleRig, FPMP_OT_LegoRig)
 
 
 def _owner_panels():
@@ -686,6 +562,8 @@ def register():
     from . import landscape_paint
     for c in classes:
         bpy.utils.register_class(c)
+    from . import fur_op
+    fur_op.register()               # the Shell Fur panel, after Materials and Effect (bl_order)
     bpy.types.Scene.fpmp_animated_materials = bpy.props.BoolProperty(
         name="Animated Materials", description=FPMP_OT_MaterialAnimation.bl_description,
         get=_get_animated, set=_set_animated, options=set())
@@ -718,5 +596,7 @@ def unregister():
     from . import elim_op
     elim_op.unregister()
     del bpy.types.Scene.fpmp_animated_materials
+    from . import fur_op
+    fur_op.unregister()
     for c in reversed(classes):
         bpy.utils.unregister_class(c)

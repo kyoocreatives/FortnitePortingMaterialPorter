@@ -16,7 +16,7 @@ import fpmp_baseline  # noqa: E402
 
 fpmp_baseline.register()
 from fpmp_baseline.material_porter import custom_fur, effects, material_time  # noqa: E402
-from fpmp_baseline.operator import convert_op  # noqa: E402
+from fpmp_baseline.operator import convert_op, fur_op  # noqa: E402
 from fpmp_baseline.operator import fixer  # noqa: E402
 
 FAILS, PASSES = [], [0]
@@ -94,7 +94,7 @@ def armature(name, bones):
     return obj
 
 
-Exact, Effect, Fur = convert_op.FPMP_PT_Exact, convert_op.FPMP_PT_Effect, convert_op.FPMP_PT_ShellFur
+Exact, Effect, Fur = convert_op.FPMP_PT_Exact, convert_op.FPMP_PT_Effect, fur_op.FPMP_PT_ShellFur
 ops = bpy.ops.fpmp
 
 # no active object

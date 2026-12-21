@@ -28,16 +28,26 @@ a cell is one strand's Voronoi cell (scale 1) in the strand coordinate p = surfa
     Curl              0..1                each clump winds as one lock: offset A (cos(a + w n) - cos a,
                                           sin(a + w n) - sin a), A = 0.3 Curl Clump Size cells,
                                           w = 2 pi (0.75 + 2 Curl), a = 2 pi * the clump's random value (red)
+Zones: an object can have several furs, each with its own faces, modifier and inputs (a wool collar and short
+sleeves). Zone k (from 0) marks its faces with FUR + suffix and runs MODIFIER + suffix, suffix "" for k = 0 and
+".001", ".002".. after; a face is in one zone at most. obj[ZONES_KEY] lists them (JSON, for the UE bridge too); a fur
+made before zones has no list and is zone 0. Each zone's modifier furs only its own faces (the faces of the zones
+before it are already layers, carrying twin materials, so it never furs those again).
 The shader reads the inputs in ATTRS (packed three to a vector attribute, see PACKED) and LAYER, COMB from
 point attributes on the layers; the exact graph is strands_group() and _dress().
 """
+import json
+
 import bpy
 
 from . import shells as game_shells
 
-FUR = "mp_fur"                      # face attribute marking fur faces
-MODIFIER = "Custom Shell Fur"
-OBJECT_KEY = "mp_custom_fur"        # on a furred mesh: MODIFIER, so the bridge finds it
+FUR = "mp_fur"                      # face attribute marking fur faces (zone 0; zone k: FUR + suffix)
+MODIFIER = "Custom Shell Fur"       # zone 0's modifier (zone k: MODIFIER + suffix)
+OBJECT_KEY = "mp_custom_fur"        # before zones: MODIFIER, so the bridge finds it (still written: zone 0's modifier)
+ZONES_KEY = "mp_custom_fur_zones"   # JSON [{"name", "modifier", "faces"}], one per zone, in modifier order
+ACTIVE_KEY = "mp_custom_fur_active"  # the zone the panel edits (index)
+GROUP = "MP Custom Fur "            # + object name + suffix: a zone's node group
 STRANDS = "MP Fur Strands"          # shader group that cuts a layer into strands
 TWIN = "mp_fur_twin_of"             # on a fur twin material: the material it twins
 TWIN_REV = 2                        # fur twin revision (2: smoothness, subsurface, tip lightness)
@@ -354,13 +364,15 @@ def _dress(twin):
 
 
 # ------------------------------------------------------------------ the layers (geometry nodes)
-def _fur_group(obj, pairs, use_uv):
-    """The modifier group: fur faces copied Shells times and pushed out, each copy given its
+def _fur_group(obj, pairs, use_uv, zone):
+    """The modifier group: the zone's fur faces copied Shells times and pushed out, each copy given its
     material's twin and the attributes the strands read. The mesh itself is kept."""
-    name = "MP Custom Fur " + obj.name
+    name = GROUP + obj.name + _suffix(zone)
     old = bpy.data.node_groups.get(name)
-    if old is not None:
+    if old is not None and old.users == 0:
         bpy.data.node_groups.remove(old)
+    elif old is not None:
+        old.name = name + " (old)"     # another object's copy may still use it; this one's is replaced
     t = bpy.data.node_groups.new(name, 'GeometryNodeTree')
     t.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
     for nm, kind, default, lo, hi, desc in INPUTS:
@@ -385,7 +397,7 @@ def _fur_group(obj, pairs, use_uv):
         return n.outputs[0]
     gi = node("NodeGroupInput")
     fur = node("GeometryNodeInputNamedAttribute", -250, data_type='BOOLEAN')
-    fur.inputs["Name"].default_value = FUR
+    fur.inputs["Name"].default_value = zone["faces"]
     sep = node("GeometryNodeSeparateGeometry", domain='FACE')
     L.new(gi.outputs["Geometry"], sep.inputs["Geometry"]); L.new(fur.outputs["Attribute"], sep.inputs["Selection"])
     geo = sep.outputs["Selection"]
@@ -480,35 +492,190 @@ def _fur_group(obj, pairs, use_uv):
     return t
 
 
-def add_fur(obj):
-    """Fur on the object's selected faces (with any it already has). Returns a message."""
-    me = obj.data
-    selected = [p.index for p in me.polygons if p.select]
-    if not selected:
+
+# ------------------------------------------------------------------ zones
+def _suffix(zone):
+    """A zone's name suffix: "" for the first, ".001".. after (its modifier's name past MODIFIER)."""
+    return zone["modifier"][len(MODIFIER):]
+
+
+def has_fur(obj):
+    """Cheap: one key lookup, one modifier lookup."""
+    return obj is not None and obj.type == 'MESH' and (bool(obj.get(ZONES_KEY)) or MODIFIER in obj.modifiers)
+
+
+def zones(obj):
+    """The object's fur zones [{"name", "modifier", "faces"}] ([] without fur). A fur made before zones is one."""
+    raw = obj.get(ZONES_KEY)
+    if raw:
+        try:
+            listed = json.loads(raw)
+        except (TypeError, ValueError):
+            listed = []
+        return [z for z in listed if isinstance(z, dict) and z.get("modifier") and z.get("faces")]
+    if obj.type == 'MESH' and MODIFIER in obj.modifiers:
+        return [{"name": "Fur", "modifier": MODIFIER, "faces": FUR}]
+    return []
+
+
+def active(obj, zs=None):
+    zs = zones(obj) if zs is None else zs
+    return max(0, min(int(obj.get(ACTIVE_KEY, 0)), len(zs) - 1))
+
+
+def _save(obj, zs):
+    from .bridge_import import KEY_FUR_MODIFIER
+    if zs:
+        obj[ZONES_KEY] = json.dumps(zs)
+        obj[OBJECT_KEY] = zs[0]["modifier"]
+        obj[KEY_FUR_MODIFIER] = zs[0]["modifier"]
+        obj[ACTIVE_KEY] = active(obj, zs)
+        return
+    for key in (ZONES_KEY, OBJECT_KEY, ACTIVE_KEY):
+        if key in obj:
+            del obj[key]
+    if str(obj.get(KEY_FUR_MODIFIER, "")).startswith(MODIFIER):
+        del obj[KEY_FUR_MODIFIER]
+
+
+def _new_zone(obj, zs, name=None):
+    used = {z["modifier"] for z in zs}
+    i = 0
+    while True:
+        suffix = "" if i == 0 else ".%03d" % i
+        if MODIFIER + suffix not in used and MODIFIER + suffix not in obj.modifiers \
+                and FUR + suffix not in obj.data.attributes:
+            break
+        i += 1
+    names = {z["name"] for z in zs}
+    name = name or ("Fur" if not zs else "Fur %d" % (len(zs) + 1))
+    base, n = name, 2
+    while name in names:
+        name, n = "%s %d" % (base, n), n + 1
+    return {"name": name, "modifier": MODIFIER + suffix, "faces": FUR + suffix}
+
+
+def _marks(me, zone):
+    """A zone's face marks (bool per face). In Edit Mode, the edit mesh's."""
+    import numpy as np
+    if me.is_editmode:
+        import bmesh
+        bm = bmesh.from_edit_mesh(me)
+        layer = bm.faces.layers.bool.get(zone["faces"])
+        if layer is None:
+            return np.zeros(len(bm.faces), bool)
+        return np.fromiter((f[layer] for f in bm.faces), bool, len(bm.faces))
+    out = np.zeros(len(me.polygons), bool)
+    a = me.attributes.get(zone["faces"])
+    if a is not None and a.domain == 'FACE' and a.data_type == 'BOOLEAN':
+        a.data.foreach_get("value", out)
+    return out
+
+
+def _write_marks(me, zone, marks):
+    a = me.attributes.get(zone["faces"])
+    if a is None or a.domain != 'FACE' or a.data_type != 'BOOLEAN':
+        if a is not None:
+            me.attributes.remove(a)
+        a = me.attributes.new(zone["faces"], 'BOOLEAN', 'FACE')
+    a.data.foreach_set("value", marks)
+
+
+def _selected(me):
+    import numpy as np
+    sel = np.zeros(len(me.polygons), bool)
+    me.polygons.foreach_get("select", sel)
+    return sel
+
+
+def add_zone(obj, name=None, faces=None):
+    """A new zone of the selected faces (or `faces`, a bool per face), taken from any other zone. Returns a message."""
+    zs = zones(obj)
+    sel = _selected(obj.data) if faces is None else faces
+    if not sel.any():
         raise ValueError("No faces selected: select faces in Edit Mode first")
-    attr = me.attributes.get(FUR)
-    if attr is None or attr.domain != 'FACE' or attr.data_type != 'BOOLEAN':
-        if attr is not None:
-            me.attributes.remove(attr)
-        attr = me.attributes.new(FUR, 'BOOLEAN', 'FACE')
-    marked = [False] * len(me.polygons)
-    attr.data.foreach_get("value", marked)
-    for i in selected:
-        marked[i] = True
-    attr.data.foreach_set("value", marked)
+    zs.append(_new_zone(obj, zs, name))
+    _save(obj, zs)
+    return assign(obj, len(zs) - 1, sel)
+
+
+def assign(obj, index=None, faces=None):
+    """The selected faces (or `faces`) into zone `index` (default the active one; the first zone is made when there
+    is none), out of every other zone. Returns a message."""
+    me = obj.data
+    sel = _selected(me) if faces is None else faces
+    if not sel.any():
+        raise ValueError("No faces selected: select faces in Edit Mode first")
+    zs = zones(obj)
+    if not zs:
+        zs = [_new_zone(obj, zs)]
+    index = active(obj, zs) if index is None else index
+    obj[ACTIVE_KEY] = index
+    _save(obj, zs)
+    built = {}
+    for k, z in enumerate(zs):
+        m = _marks(me, z)
+        if k == index:
+            m |= sel
+        elif (m & sel).any():
+            m &= ~sel
+        else:
+            continue
+        _write_marks(me, z, m)
+        built[k] = m
     upgrade_all()
-    _build(obj, marked)
-    msg = "%s: shell fur on %d faces (%d in all)" % (obj.name, len(selected), sum(marked))
+    for k, m in built.items():
+        _build(obj, zs[k], m)
+    msg = "%s: %s fur on %d faces (%d in all)" % (obj.name, zs[index]["name"], int(sel.sum()), int(built[index].sum()))
     _log(msg)
     return msg
 
 
-def _build(obj, marked):
-    """(Re)build the modifier for the marked faces, keeping the values of inputs it already had."""
+def unassign(obj, index=None, faces=None):
+    """The selected faces (or `faces`) out of zone `index` (the active one). Returns a message."""
+    me = obj.data
+    zs = zones(obj)
+    if not zs:
+        raise ValueError("%s has no shell fur" % obj.name)
+    index = active(obj, zs) if index is None else index
+    sel = _selected(me) if faces is None else faces
+    m = _marks(me, zs[index])
+    m &= ~sel
+    _write_marks(me, zs[index], m)
+    _save(obj, zs)
+    upgrade_all()
+    _build(obj, zs[index], m)
+    return "%s: %s fur on %d faces" % (obj.name, zs[index]["name"], int(m.sum()))
+
+
+def add_fur(obj):
+    """Fur on the object's selected faces, into its active zone (the first zone is made when there is none)."""
+    return assign(obj)
+
+
+def rename_zone(obj, index, name):
+    zs = zones(obj)
+    if 0 <= index < len(zs) and name and name != zs[index]["name"]:
+        zs[index]["name"] = name
+        _save(obj, zs)
+
+
+def zone_modifier(obj, index=None):
+    zs = zones(obj)
+    if not zs:
+        return None
+    return obj.modifiers.get(zs[active(obj, zs) if index is None else index]["modifier"])
+
+
+def _build(obj, zone, marked):
+    """(Re)build a zone's modifier for its marked faces, keeping the values of inputs it already had."""
     me = obj.data
     use_uv = me.uv_layers.active.name if me.uv_layers.active else ""
     # each material used by a fur face, with its twin
-    slots = {me.polygons[i].material_index for i in range(len(me.polygons)) if marked[i]}
+    import numpy as np
+    mi = np.zeros(len(me.polygons), np.int32)
+    me.polygons.foreach_get("material_index", mi)
+    slots = set(np.unique(mi[marked]).tolist())
     pairs = []
     for i in sorted(slots):
         base = obj.material_slots[i].material if i < len(obj.material_slots) else None
@@ -518,7 +685,7 @@ def _build(obj, marked):
         if twin.name not in [m.name for m in me.materials if m]:
             me.materials.append(twin)     # in a slot so it can be edited; no face of the mesh uses it
         pairs.append((base, twin))
-    mod = obj.modifiers.get(MODIFIER)
+    mod = obj.modifiers.get(zone["modifier"])
     keep = {}
     if mod is not None and mod.node_group is not None:
         keep = {it.name: _get_input(mod, it.identifier) for it in mod.node_group.interface.items_tree
@@ -529,12 +696,14 @@ def _build(obj, marked):
         # values stay by socket identifier, so an input new to this fur would take an old one's value
         for nm, _kind, default, *_ in INPUTS:
             keep.setdefault(nm, default)
-    else:
-        mod = obj.modifiers.new(MODIFIER, 'NODES')
-    mod.node_group = _fur_group(obj, pairs, use_uv)
+        mod.node_group = None       # its old group goes unless another object uses it
+    elif mod is None:
+        mod = obj.modifiers.new(zone["modifier"], 'NODES')
+        _after_zones(obj, mod)
+    mod.node_group = _fur_group(obj, pairs, use_uv, zone)
     from .bridge_import import mark_fur
     mark_fur(obj, mod, [twin for _, twin in pairs])
-    obj[OBJECT_KEY] = MODIFIER
+    _save(obj, zones(obj))         # mark_fur names this modifier; the first zone's is the one kept
     from ..processing.utils import set_geo_nodes_param
     for name, value in keep.items():
         if value is not None:
@@ -548,13 +717,28 @@ def _build(obj, marked):
         scene.cycles.transparent_max_bounces = max(scene.cycles.transparent_max_bounces, 4 * 64)
 
 
-def outdated(obj):
-    """True when the object's fur modifier misses inputs this version has (made by an older one)."""
-    mod = obj.modifiers.get(MODIFIER)
+def _after_zones(obj, mod):
+    """A new zone's modifier moved just after the other zones' (an outline or other modifier stays after them)."""
+    mods = list(obj.modifiers)
+    last = max((i for i, m in enumerate(mods) if m is not mod and m.name.startswith(MODIFIER)), default=-1)
+    if 0 <= last < len(mods) - 2:
+        try:
+            obj.modifiers.move(len(mods) - 1, last + 1)
+        except (AttributeError, RuntimeError):
+            pass
+
+
+def _zone_outdated(obj, zone):
+    mod = obj.modifiers.get(zone["modifier"])
     if mod is None or mod.node_group is None:
         return False
     have = {it.name for it in mod.node_group.interface.items_tree if it.item_type == 'SOCKET' and it.in_out == 'INPUT'}
     return any(nm not in have for nm, *_ in INPUTS)
+
+
+def outdated(obj):
+    """True when one of the object's fur modifiers misses inputs this version has (made by an older one)."""
+    return any(_zone_outdated(obj, z) for z in zones(obj))
 
 
 def upgrade_all():
@@ -562,48 +746,44 @@ def upgrade_all():
     because furs of one material share its twin, which the rebuild brings up to date too."""
     done = []
     for obj in bpy.data.objects:
-        if obj.type != 'MESH' or not outdated(obj):
+        if not has_fur(obj):
             continue
-        attr = obj.data.attributes.get(FUR)
-        if attr is None or attr.domain != 'FACE':
-            continue
-        marked = [False] * len(obj.data.polygons)
-        attr.data.foreach_get("value", marked)
-        _build(obj, marked)
-        done.append(obj.name)
+        for z in zones(obj):
+            if _zone_outdated(obj, z) and obj.data.attributes.get(z["faces"]) is not None:
+                _build(obj, z, _marks(obj.data, z))
+                done.append(obj.name)
     if done:
         _log("custom fur: updated " + ", ".join(done))
     return done
 
 
-def apply_preset(obj, name):
-    """Write a preset's input values on the object's fur."""
-    mod = obj.modifiers.get(MODIFIER)
+def apply_preset(obj, name, index=None):
+    """Write a preset's input values on the object's fur (its active zone)."""
+    zs = zones(obj)
+    index = active(obj, zs) if index is None else index
+    mod = obj.modifiers.get(zs[index]["modifier"]) if zs else None
     if mod is None:
         raise ValueError("%s has no shell fur" % obj.name)
     if outdated(obj):
         upgrade_all()
     from ..processing.utils import set_geo_nodes_param
     values = dict(PRESETS[name])
-    values["Density"] = min(5000.0, max(1.0, values["Density"] * _metres_per_unit(obj)))
+    values["Density"] = min(5000.0, max(1.0, values["Density"] * _metres_per_unit(obj, zs[index])))
     for key, value in values.items():
         set_geo_nodes_param(mod, key, value)
     obj.update_tag()
-    return "%s: %s fur" % (obj.name, name)
+    return "%s: %s fur" % (zs[index]["name"], name)
 
 
-def _metres_per_unit(obj):
-    """Metres across one unit of the strands' coordinate on the fur faces: the UV map's (from their
+def _metres_per_unit(obj, zone):
+    """Metres across one unit of the strands' coordinate on the zone's faces: the UV map's (from their
     area in the world and in UV), or the object's own units without UVs."""
     me = obj.data
     scale = sum(abs(s) for s in obj.matrix_world.to_scale()) / 3.0
     uv = me.uv_layers.active
-    attr = me.attributes.get(FUR)
     if uv is None:
         return scale
-    marked = [False] * len(me.polygons)
-    if attr is not None and attr.domain == 'FACE':
-        attr.data.foreach_get("value", marked)
+    marked = _marks(me, zone)
     world = flat = 0.0
     for p in me.polygons:
         if not marked[p.index]:
@@ -626,32 +806,58 @@ def _get_input(mod, identifier):
             return None
 
 
-def remove_fur(obj):
-    """Remove the modifier, group, face marks and twin slots."""
-    mod = obj.modifiers.get(MODIFIER)
+def _drop_zone(obj, zone):
+    mod = obj.modifiers.get(zone["modifier"])
     if mod is not None:
         group = mod.node_group
         obj.modifiers.remove(mod)
         if group is not None and group.users == 0:
             bpy.data.node_groups.remove(group)
-    from .bridge_import import KEY_FUR_MODIFIER
-    for key in (OBJECT_KEY, KEY_FUR_MODIFIER):
-        if obj.get(key) == MODIFIER:
-            del obj[key]
-    me = obj.data
-    attr = me.attributes.get(FUR)
+    attr = obj.data.attributes.get(zone["faces"])
     if attr is not None:
-        me.attributes.remove(attr)
+        obj.data.attributes.remove(attr)
+
+
+def _drop_twins(obj, keep):
+    me = obj.data
     for i in reversed(range(len(me.materials))):
         m = me.materials[i]
-        if m is not None and TWIN in m:
+        if m is not None and TWIN in m and m not in keep:
             me.materials.pop(index=i)
+
+
+def remove_zone(obj, index=None):
+    """Remove a zone (the active one): its modifier, group, face marks, and twin slots no other zone uses."""
+    zs = zones(obj)
+    if not zs:
+        raise ValueError("%s has no shell fur" % obj.name)
+    index = active(obj, zs) if index is None else index
+    zone = zs.pop(index)
+    _drop_zone(obj, zone)
+    keep = set()
+    for z in zs:
+        mod = obj.modifiers.get(z["modifier"])
+        for n in (mod.node_group.nodes if mod is not None and mod.node_group is not None else ()):
+            if n.bl_idname == "GeometryNodeSetMaterial" and n.inputs["Material"].default_value is not None:
+                keep.add(n.inputs["Material"].default_value)
+    _drop_twins(obj, keep)
+    obj[ACTIVE_KEY] = max(0, index - 1)
+    _save(obj, zs)
+    return "%s: %s fur removed" % (obj.name, zone["name"])
+
+
+def remove_fur(obj):
+    """Remove every zone: modifiers, groups, face marks and twin slots."""
+    for z in zones(obj):
+        _drop_zone(obj, z)
+    _save(obj, [])
+    _drop_twins(obj, set())
     return "%s: shell fur removed" % obj.name
 
 
-def draw_inputs(layout, obj):
-    """Draw the modifier inputs."""
-    mod = obj.modifiers.get(MODIFIER)
+def draw_inputs(layout, obj, index=None):
+    """Draw a zone's modifier inputs (the active zone's)."""
+    mod = zone_modifier(obj, index)
     if mod is None or mod.node_group is None:
         return
     col = layout.column(align=True)

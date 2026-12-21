@@ -17,6 +17,7 @@ PANELS = [
     ("FPMP_PT_landscape_material", {"landscape"}),
     ("FPMP_PT_effect", {REST}),
     ("FPMP_PT_shell_fur", {REST, "landscape"}),
+    ("FPMP_PT_shell_fur_select", {REST, "landscape"}),
     ("FPMP_PT_exact", {REST}),
     ("FPMP_PT_fixer_view3d", {REST}),
 ]
