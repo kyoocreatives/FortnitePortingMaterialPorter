@@ -33,6 +33,9 @@ a cell is one strand's Voronoi cell (scale 1) in the strand coordinate p = surfa
                                           max(Subsurface, s), scale Length (1 + 3 s) + 0.01 s m; Root Shadow times
                                           1 - 0.4 s; the normal's lean times 1 - 0.5 s; Sheen Weight + 0.15 s tinted
                                           toward the base colour by s, Sheen Roughness 0.5 + 0.5 s
+    Fluffiness        0..1                strand edges fade (alpha, dithered) from radius (1 - w) to radius (1 + w),
+                                          w = f (0.6 + 1.4 n); each strand's end fades over 0.3 f of the height; strands
+                                          of other clumps show at 0.5 f; alpha times 1 - 0.6 f n^2
 Zones: an object can have several furs, each with its own faces, modifier and inputs (a wool collar and short
 sleeves). Zone k (from 0) marks its faces with FUR + suffix and runs MODIFIER + suffix, suffix "" for k = 0 and
 ".001", ".002".. after; a face is in one zone at most. obj[ZONES_KEY] lists them (JSON, for the UE bridge too); a fur
@@ -65,11 +68,11 @@ PACKED = {"mp_fur_shape": ("Density", "Thickness", "Length Variation"),
           "mp_fur_clumps": ("Clumping", "Clump Size", "Curl"),
           "mp_fur_look": ("Root Shadow", "Smoothness", "Subsurface"),
           "mp_fur_tone": ("Tip Lightness", "Length", FLOOR),
-          "mp_fur_soft": ("Softness",)}
+          "mp_fur_soft": ("Softness", "Fluffiness")}
 ATTRS = {name: (attr, axis) for attr, names in PACKED.items() for axis, name in enumerate(names)}
 # sidebar labels that fit its width (the socket names stay: existing furs' modifiers use them)
 LABELS = {"Length Variation": "Variation"}
-STRANDS_REV = 4                    # MP Fur Strands revision (2: clumping, 3: curl and shading, 4: softness); an older one is rebuilt
+STRANDS_REV = 5                    # MP Fur Strands revision (2: clumping, 3: curl and shading, 4: softness, 5: fluffiness); an older one is rebuilt
 ROOT = "mp_fur_root"                # surface point of a layer's vertex (meshes without UVs)
 METRIC_UV = "mp_fur_uv_m"           # the strands' UV map: the active one, each island scaled to object units
 WORLD = "mp_fur_world"              # on a zone's group: Density is per metre (METRIC_UV); without it, per UV unit
@@ -91,19 +94,21 @@ INPUTS = (  # name, kind, default, min, max, description
     ("Clump Size", 'NodeSocketFloat', 8.0, 1.0, 100.0, "How many strands across a clump"),
     ("Curl", 'NodeSocketFloat', 0.0, 0.0, 1.0, "How much strands twist and kink along their length (wool, cotton)"),
     ("Softness", 'NodeSocketFloat', 0.0, 0.0, 1.0, "How soft and velvety the fur reads: light diffuses under the strands (soft shadows), lighter roots, smoother strands"),
+    ("Fluffiness", 'NodeSocketFloat', 0.0, 0.0, 1.0, "How diffuse the strands are: their edges and tips fade out instead of a hard cut, most at the tips"),
 )
 
 # Shell Fur > Preset: input values. Density is strands per metre (apply_preset times the object's scale). Tuned on a 0.3 m sphere and a 2 m plane.
 _PRESET_KEYS = ("Shells", "Length", "Gravity", "Density", "Thickness", "Length Variation", "Root Shadow", "Smoothness",
-                "Subsurface", "Tip Lightness", "Flow Strength", "Flow Scale", "Clumping", "Clump Size", "Curl", "Softness")
+                "Subsurface", "Tip Lightness", "Flow Strength", "Flow Scale", "Clumping", "Clump Size", "Curl", "Softness",
+                "Fluffiness")
 PRESETS = {name: dict(zip(_PRESET_KEYS, values)) for name, values in (
-    ("Wool", (32, 0.02, 0.0, 800, 1.5, 0.35, 0.35, 0.8, 0.0, 0.1, 2.0, 5000.0, 0.8, 6.0, 0.2, 0.5)),
-    ("Curl Wool", (32, 0.007, 0.0, 925, 1.0, 1.0, 0.2, 0.0, 0.0, 0.05, 0.05, 8.0, 0.2, 5.0, 0.5, 0.5)),
-    ("Cotton", (24, 0.03, 0.0, 500, 0.95, 0.6, 0.45, 0.0, 0.5, 0.25, 0.05, 8.0, 0.4, 5.0, 0.35, 0.6)),
-    ("Short Animal Fur", (24, 0.015, 0.1, 600, 0.6, 0.3, 0.6, 0.6, 0.2, 0.1, 0.6, 3.0, 0.4, 5.0, 0.0, 0.3)),
-    ("Long Animal Fur", (48, 0.08, 0.3, 300, 0.7, 0.4, 0.7, 0.7, 0.25, 0.2, 0.8, 2.0, 0.75, 8.0, 0.05, 0.3)),
-    ("Plush", (32, 0.012, 0.0, 800, 0.85, 0.1, 0.35, 0.8, 0.35, 0.1, 0.1, 3.0, 0.15, 6.0, 0.0, 0.8)),
-    ("Moss / Grass Carpet", (24, 0.03, 0.0, 250, 0.8, 0.7, 0.75, 0.25, 0.3, 0.4, 0.3, 10.0, 0.6, 4.0, 0.2, 0.2)),
+    ("Wool", (32, 0.02, 0.0, 800, 1.5, 0.35, 0.35, 0.8, 0.0, 0.1, 2.0, 5000.0, 0.8, 6.0, 0.2, 0.5, 0.4)),
+    ("Curl Wool", (32, 0.007, 0.0, 925, 1.0, 1.0, 0.2, 0.0, 0.0, 0.05, 0.05, 8.0, 0.2, 5.0, 0.5, 0.5, 0.3)),
+    ("Cotton", (24, 0.03, 0.0, 500, 0.95, 0.6, 0.45, 0.0, 0.5, 0.25, 0.05, 8.0, 0.4, 5.0, 0.35, 0.6, 0.7)),
+    ("Short Animal Fur", (24, 0.015, 0.1, 600, 0.6, 0.3, 0.6, 0.6, 0.2, 0.1, 0.6, 3.0, 0.4, 5.0, 0.0, 0.3, 0.2)),
+    ("Long Animal Fur", (48, 0.08, 0.3, 300, 0.7, 0.4, 0.7, 0.7, 0.25, 0.2, 0.8, 2.0, 0.75, 8.0, 0.05, 0.3, 0.3)),
+    ("Plush", (32, 0.012, 0.0, 800, 0.85, 0.1, 0.35, 0.8, 0.35, 0.1, 0.1, 3.0, 0.15, 6.0, 0.0, 0.8, 0.8)),
+    ("Moss / Grass Carpet", (24, 0.03, 0.0, 250, 0.8, 0.7, 0.75, 0.25, 0.3, 0.4, 0.3, 10.0, 0.6, 4.0, 0.2, 0.2, 0.0)),
 )}
 
 
@@ -178,7 +183,7 @@ def strands_group():
     clump, clump_size = attr("Clumping", -950), attr("Clump Size", -1100)
     curl, smooth = attr("Curl", -1250), attr("Smoothness", -1400)
     sss, length, tip = attr("Subsurface", -1550), attr("Length", -1700), attr("Tip Lightness", -1850)
-    soft = attr("Softness", -2150)
+    soft, fluff = attr("Softness", -2150), attr("Fluffiness", -2300)
     # coordinate in strand units
     p0 = vmath('SCALE', gi.outputs["Vector"], None, -1150, 200, scale=density)
     inv = math('DIVIDE', 1.0, clump_size, -1000, -150)
@@ -220,21 +225,32 @@ def strands_group():
     taper = math('MULTIPLY', n, 0.8, 50, -250)
     keep = math('SUBTRACT', 1.0, taper, 200, -250)
     radius = math('MULTIPLY', math('MULTIPLY', thickness, 0.5, 200, -400), keep, 350, -300)
-    inside = math('LESS_THAN', cell.outputs["Distance"], radius, 500, -100)
+    # Fluffiness: the edge fades from radius (1 - w) to radius (1 + w), w = Fluffiness (0.6 + 1.4 n): toward the tips a
+    # strand blurs wider than itself; w = 0 is the hard cut d < radius
+    w = math('MULTIPLY', fluff, math('ADD', math('MULTIPLY', n, 1.4, 200, -550), 0.6, 350, -550), 500, -550)
+    rw = math('MULTIPLY', radius, w, 650, -450)
+    inside = math('DIVIDE', math('SUBTRACT', math('ADD', radius, rw, 650, -300), cell.outputs["Distance"], 800, -300),
+                  math('MAXIMUM', math('MULTIPLY', rw, 2.0, 800, -450), 1e-6, 950, -450), 950, -300, clamp=True)
     # only a strand of this clump: between clumps the lookup lands on roots of others, a gap
     home = N.new("ShaderNodeTexVoronoi"); home.voronoi_dimensions = '3D'; home.feature = 'F1'; home.location = (200, 300)
     home.inputs["Scale"].default_value = 1.0
     L.new(vmath('SCALE', cell.outputs["Position"], None, 50, 300, scale=inv), home.inputs["Vector"])
     apart = vmath('DISTANCE', home.outputs["Position"], cl.outputs["Position"], 350, 300).node.outputs["Value"]
-    inside = math('MULTIPLY', inside, math('LESS_THAN', apart, 1e-3, 500, 300), 650, -100)
+    # Fluffiness blurs the clumps: a strand of another clump still shows at 0.5 Fluffiness
+    blur = math('MULTIPLY', fluff, 0.5, 500, 380)
+    inside = math('MULTIPLY', inside, math('MAXIMUM', math('LESS_THAN', apart, 1e-3, 500, 300), blur, 600, 300), 650, -100)
     moved = vmath('DISTANCE', lock.outputs["Position"], cl.outputs["Position"], 350, 450).node.outputs["Value"]
-    inside = math('MULTIPLY', inside, math('LESS_THAN', moved, 1e-3, 500, 450), 650, -50)
+    inside = math('MULTIPLY', inside, math('MAXIMUM', math('LESS_THAN', moved, 1e-3, 500, 450), blur, 600, 450), 650, -50)
     # strands whose random value is under the variation end early
     rand = N.new("ShaderNodeSeparateColor"); rand.location = (250, 150)
     L.new(cell.outputs["Color"], rand.inputs[0])
     reach = math('SUBTRACT', 1.0, math('MULTIPLY', rand.outputs[0], vary, 400, 200), 550, 200)
-    short = math('LESS_THAN', n, reach, 650, 150)
-    alpha = math('MAXIMUM', math('MULTIPLY', inside, short, 650, 0), attr(FLOOR, -2000), 750, 0)
+    # the tip fades over 0.3 Fluffiness of the height (w = 0: the hard end n < reach)
+    short = math('DIVIDE', math('SUBTRACT', reach, n, 650, 150),
+                 math('MAXIMUM', math('MULTIPLY', fluff, 0.3, 650, 250), 1e-6, 800, 250), 800, 150, clamp=True)
+    # and thins the fur toward the tips, 1 - 0.6 Fluffiness n^2, so its outline fades instead of ending
+    thin = math('SUBTRACT', 1.0, math('MULTIPLY', math('MULTIPLY', fluff, 0.6, 500, 50), math('MULTIPLY', n, n, 500, 100), 650, 50), 750, 50)
+    alpha = math('MAXIMUM', math('MULTIPLY', math('MULTIPLY', inside, short, 650, 0), thin, 750, 0), attr(FLOOR, -2000), 850, 0)
     L.new(alpha, go.inputs["Alpha"])
     # Softness lightens the roots: Root Shadow * (1 - n) * (1 - 0.4 Softness)
     dark = math('MULTIPLY', math('MULTIPLY', shadow, math('SUBTRACT', 1.0, n, 500, -600), 600, -600),
