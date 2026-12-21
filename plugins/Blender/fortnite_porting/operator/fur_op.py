@@ -202,10 +202,18 @@ def _object_images(obj):
     return hit[1]
 
 
+def _label(img):
+    """A game texture fetched for a Bridge preview: its short name and parameter (the file's name is its whole path)."""
+    param = img.get("mp_fur_param")
+    if not param:
+        return img.name
+    return "%s  (%s)" % (str(img.get("mp_path") or img.name).split("/")[-1].split(".")[0], param)
+
+
 def _image_items(self, context):
     obj = context.active_object
     imgs = _object_images(obj) if obj is not None and obj.type == 'MESH' else []
-    items = [(img.name, img.name, "%d x %d" % tuple(img.size), 'IMAGE_DATA', i) for i, (img, _) in enumerate(imgs)] \
+    items = [(img.name, _label(img), "%d x %d" % tuple(img.size), 'IMAGE_DATA', i) for i, (img, _) in enumerate(imgs)] \
         or [("", "(none)", "", 'NONE', 0)]
     _items["image"] = items
     return items
@@ -310,6 +318,27 @@ class FPMP_OT_FurSelect(bpy.types.Operator):
         _images_cache.pop(context.active_object.name_full, None)
         n, t = _select(context, context.scene.fpmp_fur_select)
         self.report({'INFO'}, "%d faces (%.0f ms)" % (n, t * 1000))
+        return {'FINISHED'}
+
+
+class FPMP_OT_FurLoadTextures(bpy.types.Operator):
+    """Fetch the game textures of this mesh's Bridge previews from the app, to select by"""
+    bl_idname = "fpmp.fur_load_textures"
+    bl_label = "Load Game Textures"
+
+    @classmethod
+    def poll(cls, context):
+        return _edit(context)
+
+    def execute(self, context):
+        obj = context.active_object
+        t0 = time.perf_counter()
+        n, errors = fur_select.load_bridge(obj)
+        _images_cache.pop(obj.name_full, None)
+        if errors and not n:
+            self.report({'WARNING'}, errors[0])
+            return {'CANCELLED'}
+        self.report({'INFO'}, "%d textures (%.1f s)" % (n, time.perf_counter() - t0))
         return {'FINISHED'}
 
 
@@ -452,9 +481,14 @@ class FPMP_PT_ShellFurSelect(bpy.types.Panel):
         layout.row(align=True).prop(s, "source", expand=True)
         col = layout.column(align=True)
         if s.source in ('TEXTURE', 'COLOUR'):
+            todo, errors = fur_select.bridge_pending(obj)
+            if todo or errors:      # a Bridge import's previews: their game textures come from the app
+                col.operator(FPMP_OT_FurLoadTextures.bl_idname, icon='IMPORT')
+                for e in errors[:2]:
+                    col.label(text=e, icon='ERROR')
             if not _object_images(obj):
-                bridge = any(sl.material and sl.material.get("mp_bridge") for sl in obj.material_slots)
-                col.label(text="Needs exact materials (no textures)" if bridge else "No image textures", icon='INFO')
+                if not (todo or errors):
+                    col.label(text="No image textures", icon='INFO')
                 return
             col.prop(s, "image", text="")
             if s.source == 'TEXTURE':
@@ -488,8 +522,9 @@ class FPMP_PT_ShellFurSelect(bpy.types.Panel):
 
 classes = (FPMP_OT_AddShellFur, FPMP_OT_ShellFurAssign, FPMP_OT_ShellFurUnassign, FPMP_OT_ShellFurZoneRemove,
            FPMP_OT_ShellFurZoneActive, FPMP_OT_ShellFurZoneSelect, FPMP_OT_RemoveShellFur, FPMP_OT_ShellFurPreset,
-           FPMP_OT_UpdateShellFur, FPMP_MT_ShellFurPresets, FurSelectSettings, FPMP_OT_FurSelect, FPMP_OT_FurPickColour,
-           FPMP_OT_FurSelectLinked, FPMP_OT_FurSelectGrow, FPMP_PT_ShellFur, FPMP_PT_ShellFurSelect)
+           FPMP_OT_UpdateShellFur, FPMP_MT_ShellFurPresets, FurSelectSettings, FPMP_OT_FurSelect,
+           FPMP_OT_FurLoadTextures, FPMP_OT_FurPickColour, FPMP_OT_FurSelectLinked, FPMP_OT_FurSelectGrow,
+           FPMP_PT_ShellFur, FPMP_PT_ShellFurSelect)
 
 
 def register():

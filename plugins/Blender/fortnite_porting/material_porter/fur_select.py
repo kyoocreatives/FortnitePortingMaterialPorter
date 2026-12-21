@@ -30,7 +30,8 @@ def _images(tree, seen, out):
 
 
 def slot_images(obj):
-    """[(image, {slot indices whose material uses it})], in slot order."""
+    """[(image, {slot indices whose material uses it})], in slot order. A Bridge import's preview has no images: its
+    game textures once load_bridge fetched them."""
     found = {}
     order = []
     for i, slot in enumerate(obj.material_slots):
@@ -38,6 +39,8 @@ def slot_images(obj):
         if mat is None or mat.node_tree is None:
             continue
         imgs = []
+        if mat.get("mp_bridge"):
+            imgs = [img for _, img in _bridge_hit(mat) or () if _alive(img)]
         _images(mat.node_tree, set(), imgs)
         for img in imgs:
             if img.name not in found:
@@ -45,6 +48,105 @@ def slot_images(obj):
                 order.append(img.name)
             found[img.name][1].add(i)
     return [found[n] for n in order]
+
+
+# ------------------------------------------------------------------ a Bridge preview's game textures
+_bridge = {}     # (material, mp_path, mp_params) -> [(parameter, image)] or an error string
+
+
+def _bridge_key(mat):
+    return mat.name_full, str(mat.get("mp_path") or ""), str(mat.get("mp_params") or "")
+
+
+def _bridge_hit(mat):
+    hit = _bridge.get(_bridge_key(mat))
+    return hit if isinstance(hit, list) else None
+
+
+def _alive(img):
+    try:
+        return img.name is not None
+    except ReferenceError:
+        return False
+
+
+def bridge_pending(obj):
+    """(previews not loaded yet, errors of those that failed) of the object's Bridge preview slots."""
+    todo, errors = 0, []
+    for slot in obj.material_slots:
+        mat = slot.material
+        if mat is None or not mat.get("mp_bridge"):
+            continue
+        hit = _bridge.get(_bridge_key(mat))
+        if isinstance(hit, str):
+            if hit not in errors:
+                errors.append(hit)
+        elif hit is None or not all(_alive(img) for _, img in hit):
+            todo += 1
+    return todo, errors
+
+
+def _texture_path(v):
+    if isinstance(v, dict):
+        v = v.get("ObjectPath") or v.get("Path") or v.get("path") or ""
+    return str(v or "")
+
+
+def load_bridge(obj, app=None):
+    """Fetches the game textures of the object's Bridge previews from the app (its material's texture parameters, the
+    slot's own over them) as images, at most MAX_SIZE; kept per material. Returns (images loaded, [errors])."""
+    import json
+    from .app_client import AppClient, AppError
+    from .env import _load
+    from .hook import URL
+    app = app or AppClient(URL)
+    app.max_texture = MAX_SIZE
+    count, errors = 0, []
+    for slot in obj.material_slots:
+        mat = slot.material
+        if mat is None or not mat.get("mp_bridge") or not mat.get("mp_path"):
+            continue
+        key = _bridge_key(mat)
+        hit = _bridge.get(key)
+        if isinstance(hit, list) and all(_alive(img) for _, img in hit):
+            continue
+        try:
+            textures = dict((app.get("material", mat["mp_path"]).get("textures") or {}))
+            textures.update((json.loads(mat.get("mp_params") or "{}").get("textures") or {}))
+            out = []
+            for param, value in textures.items():
+                path = _texture_path(value)
+                if not path:
+                    continue
+                try:
+                    rec = app.texture(path)
+                except AppError as e:
+                    if "isn't answering" in str(e):
+                        raise
+                    print("[FNPORTING] fur select: %s" % e)     # one texture the app can't give: the others still
+                    continue
+                if int(rec.get("Depth") or 1) > 1:      # volume textures have no UV to sample
+                    continue
+                img = _load(rec["File"], int(rec.get("Width") or 0), int(rec.get("Height") or 0))
+                try:
+                    img.colorspace_settings.name = "sRGB" if rec.get("Srgb") and not rec.get("Hdr") else "Non-Color"
+                except TypeError:
+                    pass
+                img["mp_path"] = path
+                img["mp_fur_param"] = param
+                out.append((param, img))
+            if not out:
+                raise ValueError("%s: the app gave no textures" % mat.name)
+            _bridge[key] = out
+            count += len(out)
+        except (AppError, OSError, KeyError, ValueError) as e:
+            down = "isn't answering" in str(e)
+            msg = "The app isn't answering at %s: start it, then load again" % app.url if down else str(e)
+            _bridge[key] = msg
+            errors.append(msg)
+            if down:        # the other previews would wait on it too
+                break
+    return count, errors
 
 
 def pixels(img):
