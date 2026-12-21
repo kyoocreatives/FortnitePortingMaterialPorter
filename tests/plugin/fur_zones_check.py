@@ -78,7 +78,7 @@ custom_fur.apply_preset(sphere, "Short Animal Fur", 1)
 g0 = sphere.modifiers[zs[0]["modifier"]]
 g1 = sphere.modifiers[zs[1]["modifier"]]
 length = lambda mod: custom_fur._get_input(mod, mod.node_group.interface.items_tree["Length"].identifier)  # noqa: E731
-check("presets per zone", (round(length(g0), 3), round(length(g1), 3)), (0.04, 0.015))
+check("presets per zone", (round(length(g0), 3), round(length(g1), 3)), (0.02, 0.015))
 
 # the operators: rename through the property, active zone, select, a third zone made and deleted
 sphere[custom_fur.ACTIVE_KEY] = 1

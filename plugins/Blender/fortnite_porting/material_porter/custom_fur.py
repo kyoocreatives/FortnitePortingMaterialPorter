@@ -89,7 +89,8 @@ INPUTS = (  # name, kind, default, min, max, description
 _PRESET_KEYS = ("Shells", "Length", "Gravity", "Density", "Thickness", "Length Variation", "Root Shadow", "Smoothness",
                 "Subsurface", "Tip Lightness", "Flow Strength", "Flow Scale", "Clumping", "Clump Size", "Curl")
 PRESETS = {name: dict(zip(_PRESET_KEYS, values)) for name, values in (
-    ("Wool", (32, 0.04, 0.0, 350, 0.9, 0.3, 0.7, 0.15, 0.4, 0.2, 0.1, 4.0, 0.85, 8.0, 0.6)),
+    ("Wool", (32, 0.02, 0.0, 800, 1.5, 0.35, 0.35, 0.8, 0.0, 0.1, 2.0, 5000.0, 0.8, 6.0, 0.2)),
+    ("Curl Wool", (32, 0.007, 0.0, 925, 1.0, 1.0, 0.2, 0.0, 0.0, 0.05, 0.05, 8.0, 0.2, 5.0, 0.5)),
     ("Cotton", (24, 0.03, 0.0, 500, 0.95, 0.6, 0.45, 0.0, 0.5, 0.25, 0.05, 8.0, 0.4, 5.0, 0.35)),
     ("Short Animal Fur", (24, 0.015, 0.1, 600, 0.6, 0.3, 0.6, 0.6, 0.2, 0.1, 0.6, 3.0, 0.4, 5.0, 0.0)),
     ("Long Animal Fur", (48, 0.08, 0.3, 300, 0.7, 0.4, 0.7, 0.7, 0.25, 0.2, 0.8, 2.0, 0.75, 8.0, 0.05)),
