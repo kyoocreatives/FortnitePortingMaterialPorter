@@ -5,6 +5,31 @@ copies them Shells times, pushes each copy out along the normal by its share of 
 by Gravity, more at the tip) and gives it the fur twin of its face's material: the same material
 cut into strands (MP Fur Strands) and darker at the root. The strands read everything from
 modifier attributes, so the modifier inputs are the only controls.
+
+Modifier inputs (the UE bridge reads them by name). n is the layer height, 0 at the root, 1 at the tip;
+a cell is one strand's Voronoi cell (scale 1) in the strand coordinate p = surface coordinate * Density.
+    Shells            int, 1..64          layers above the surface (the lowest is drawn whole: dark roots in gaps)
+    Length            metres, 0..1        how far the last layer sits from the surface
+    Gravity           of Length, -1..1    tips pushed down (object -Z) by Gravity * Length * n^2
+    Density           1..5000             strands across one UV unit (one object unit without UVs)
+    Thickness         of a cell, 0..1     strand radius = Thickness / 2 cells at the root, a fifth of that at the tip
+    Length Variation  0..1                a strand with random value r (its cell's red) ends at n = 1 - r * Length Variation
+    Root Shadow       0..1                mixed toward black diffuse by Root Shadow * (1 - n)
+    Smoothness        0..1                Roughness = 1 - 0.7 s, Sheen Weight = 0.5 s; normal = normalize(N +
+                                          (1 - s) (0.35 comb + 0.8 (cell colour - 0.5))): rough fur leans its
+                                          normal toward the flow (comb) and a random direction per strand
+    Subsurface        0..1                Subsurface Weight; radius 1, 1, 1 (neutral), scale = Length
+    Tip Lightness     -1..1               base colour mixed toward white (> 0) or black (< 0) by |Tip Lightness| * n
+    Flow Strength     of Length, 0..2     noise flow lean, Length * n^2 * 2 * Flow Strength along the surface
+    Flow Scale        0.01..200           the flow noise's scale (object or rest position)
+    Clumping          0..1                strands pulled toward their clump's centre by min(Clumping * n, 0.9);
+                                          a strand is drawn only inside its own clump, so clumps part at the tips
+    Clump Size        strands, 1..100     how many strands across a clump
+    Curl              0..1                each clump winds as one lock: offset A (cos(a + w n) - cos a,
+                                          sin(a + w n) - sin a), A = 0.3 Curl Clump Size cells,
+                                          w = 2 pi (0.75 + 2 Curl), a = 2 pi * the clump's random value (red)
+The shader reads the inputs in ATTRS (packed three to a vector attribute, see PACKED) and LAYER, COMB from
+point attributes on the layers; the exact graph is strands_group() and _dress().
 """
 import bpy
 
@@ -12,29 +37,55 @@ from . import shells as game_shells
 
 FUR = "mp_fur"                      # face attribute marking fur faces
 MODIFIER = "Custom Shell Fur"
+OBJECT_KEY = "mp_custom_fur"        # on a furred mesh: MODIFIER, so the bridge finds it
 STRANDS = "MP Fur Strands"          # shader group that cuts a layer into strands
 TWIN = "mp_fur_twin_of"             # on a fur twin material: the material it twins
+TWIN_REV = 2                        # fur twin revision (2: smoothness, subsurface, tip lightness)
 LAYER = "mp_shell_layer_n"          # layer height, 0 at the root, 1 at the tip
-ATTRS = {"Density": "mp_fur_density", "Thickness": "mp_fur_thickness", "Root Shadow": "mp_fur_shadow",
-         "Length Variation": "mp_fur_vary", "Clumping": "mp_fur_clump", "Clump Size": "mp_fur_clump_size"}
+COMB = "mp_fur_comb"                # the flow's unit direction along the surface (object space)
+# Inputs the shader reads, three to a vector point attribute (EEVEE allows a material few attributes):
+# attribute name -> its x, y, z. FLOOR is 1 on the lowest layer, drawn whole so gaps show dark roots.
+FLOOR = "floor"
+PACKED = {"mp_fur_shape": ("Density", "Thickness", "Length Variation"),
+          "mp_fur_clumps": ("Clumping", "Clump Size", "Curl"),
+          "mp_fur_look": ("Root Shadow", "Smoothness", "Subsurface"),
+          "mp_fur_tone": ("Tip Lightness", "Length", FLOOR)}
+ATTRS = {name: (attr, axis) for attr, names in PACKED.items() for axis, name in enumerate(names)}
 # sidebar labels that fit its width (the socket names stay: existing furs' modifiers use them)
 LABELS = {"Length Variation": "Variation"}
-STRANDS_REV = 2                    # MP Fur Strands revision (2: clumping); an older one is rebuilt
+STRANDS_REV = 3                    # MP Fur Strands revision (2: clumping, 3: curl and shading); an older one is rebuilt
 ROOT = "mp_fur_root"                # surface point of a layer's vertex (meshes without UVs)
 
 INPUTS = (  # name, kind, default, min, max, description
     ("Shells", 'NodeSocketInt', 16, 1, 64, "How many layers above the surface"),
     ("Length", 'NodeSocketFloat', 0.02, 0.0, 1.0, "How long the fur is (metres)"),
     ("Gravity", 'NodeSocketFloat', 0.0, -1.0, 1.0, "How much the tips droop (of the length)"),
-    ("Density", 'NodeSocketFloat', 300.0, 1.0, 5000.0, "Strands across one UV unit"),
+    ("Density", 'NodeSocketFloat', 1500.0, 1.0, 5000.0, "Strands across one UV unit (one object unit without UVs)"),
     ("Thickness", 'NodeSocketFloat', 0.6, 0.0, 1.0, "How thick a strand is at the root (of its cell)"),
     ("Length Variation", 'NodeSocketFloat', 0.3, 0.0, 1.0, "How much shorter some strands are"),
     ("Root Shadow", 'NodeSocketFloat', 0.5, 0.0, 1.0, "How much darker the fur is at the root"),
+    ("Smoothness", 'NodeSocketFloat', 0.5, 0.0, 1.0, "How soft and silky the fur reads: glossier, strands blend into the surface"),
+    ("Subsurface", 'NodeSocketFloat', 0.3, 0.0, 1.0, "How much light scatters through the fur"),
+    ("Tip Lightness", 'NodeSocketFloat', 0.1, -1.0, 1.0, "Lighter (above 0) or darker (below 0) toward the tips"),
     ("Flow Strength", 'NodeSocketFloat', 0.3, 0.0, 2.0, "How much a noise flow leans the fur (of its length), most at the tips"),
     ("Flow Scale", 'NodeSocketFloat', 5.0, 0.01, 200.0, "The flow noise's size: higher, smaller swirls"),
     ("Clumping", 'NodeSocketFloat', 0.3, 0.0, 1.0, "How much strands gather into clumps toward their tips"),
     ("Clump Size", 'NodeSocketFloat', 8.0, 1.0, 100.0, "How many strands across a clump"),
+    ("Curl", 'NodeSocketFloat', 0.0, 0.0, 1.0, "How much strands twist and kink along their length (wool, cotton)"),
 )
+
+# Shell Fur > Preset: input values. Density here is strands per metre; apply_preset turns it into
+# strands per UV unit from the fur faces' size in their UVs. Tuned on a 0.3 m sphere and a 2 m plane.
+_PRESET_KEYS = ("Shells", "Length", "Gravity", "Density", "Thickness", "Length Variation", "Root Shadow", "Smoothness",
+                "Subsurface", "Tip Lightness", "Flow Strength", "Flow Scale", "Clumping", "Clump Size", "Curl")
+PRESETS = {name: dict(zip(_PRESET_KEYS, values)) for name, values in (
+    ("Wool", (32, 0.04, 0.0, 350, 0.9, 0.3, 0.7, 0.15, 0.4, 0.2, 0.1, 4.0, 0.85, 8.0, 0.6)),
+    ("Cotton", (24, 0.03, 0.0, 500, 0.95, 0.6, 0.45, 0.0, 0.5, 0.25, 0.05, 8.0, 0.4, 5.0, 0.35)),
+    ("Short Animal Fur", (24, 0.015, 0.1, 600, 0.6, 0.3, 0.6, 0.6, 0.2, 0.1, 0.6, 3.0, 0.4, 5.0, 0.0)),
+    ("Long Animal Fur", (48, 0.08, 0.3, 300, 0.7, 0.4, 0.7, 0.7, 0.25, 0.2, 0.8, 2.0, 0.75, 8.0, 0.05)),
+    ("Plush", (32, 0.012, 0.0, 800, 0.85, 0.1, 0.35, 0.8, 0.35, 0.1, 0.1, 3.0, 0.15, 6.0, 0.0)),
+    ("Moss / Grass Carpet", (24, 0.03, 0.0, 250, 0.8, 0.7, 0.75, 0.25, 0.3, 0.4, 0.3, 10.0, 0.6, 4.0, 0.2)),
+)}
 
 
 def _log(message):
@@ -42,8 +93,13 @@ def _log(message):
 
 
 # ------------------------------------------------------------------ the strands (shader)
+STRAND_OUTPUTS = ("Alpha", "Shade", "Normal", "Roughness", "Sheen", "Subsurface", "Scale", "Tip")
+
+
 def strands_group():
-    """MP Fur Strands: Vector (surface coordinate) -> Alpha (strand or not), Shade (root darkening).
+    """MP Fur Strands: Vector (surface coordinate), Normal (the material's) -> Alpha (strand or not),
+    Shade (root darkening), Normal (combed), Roughness, Sheen, Subsurface (weight), Scale (subsurface
+    scale, metres) and Tip (signed lightness, -1..1).
     One Voronoi cell per strand; strands in a clump (a larger cell) lean toward its centre at the tip."""
     t = bpy.data.node_groups.get(STRANDS)
     if t is not None and t.get("mp_rev", 1) >= STRANDS_REV:
@@ -51,21 +107,34 @@ def strands_group():
     if t is None:
         t = bpy.data.node_groups.new(STRANDS, 'ShaderNodeTree')
     else:
-        # rebuilt in place so materials using it keep it
+        # rebuilt in place, interface kept, so materials using it keep it and their links
         t.nodes.clear()
-        t.interface.clear()
     t["mp_rev"] = STRANDS_REV
-    t.interface.new_socket("Vector", in_out='INPUT', socket_type='NodeSocketVector')
-    t.interface.new_socket("Alpha", in_out='OUTPUT', socket_type='NodeSocketFloat')
-    t.interface.new_socket("Shade", in_out='OUTPUT', socket_type='NodeSocketFloat')
+    have = {(it.name, it.in_out) for it in t.interface.items_tree if it.item_type == 'SOCKET'}
+    for name, side in (("Vector", 'INPUT'), ("Normal", 'INPUT')) + tuple((nm, 'OUTPUT') for nm in STRAND_OUTPUTS):
+        if (name, side) not in have:
+            kind = 'NodeSocketVector' if name in ("Vector", "Normal") else 'NodeSocketFloat'
+            t.interface.new_socket(name, in_out=side, socket_type=kind)
     N, L = t.nodes, t.links
     gi = N.new("NodeGroupInput"); gi.location = (-1300, 0)
     go = N.new("NodeGroupOutput"); go.location = (900, 0)
 
+    split = {}
+
     def attr(name, y):
-        a = N.new("ShaderNodeAttribute"); a.attribute_type = 'GEOMETRY'; a.attribute_name = name
-        a.location = (-1300, y)
-        return a.outputs["Fac"]
+        """An input's value: a packed attribute's component, or LAYER itself."""
+        if name == LAYER:
+            a = N.new("ShaderNodeAttribute"); a.attribute_type = 'GEOMETRY'; a.attribute_name = name
+            a.location = (-1500, y)
+            return a.outputs["Fac"]
+        packed, axis = ATTRS[name]
+        if packed not in split:
+            a = N.new("ShaderNodeAttribute"); a.attribute_type = 'GEOMETRY'; a.attribute_name = packed
+            a.location = (-1700, -300 * len(split))
+            s = N.new("ShaderNodeSeparateXYZ"); s.location = (-1500, -300 * len(split))
+            L.new(a.outputs["Vector"], s.inputs[0])
+            split[packed] = s
+        return split[packed].outputs[axis]
 
     def math(op, a, b, x, y, clamp=False):
         m = N.new("ShaderNodeMath"); m.operation = op; m.use_clamp = clamp; m.location = (x, y)
@@ -85,14 +154,35 @@ def strands_group():
             L.new(scale, m.inputs["Scale"])
         return m.outputs[0]
     n = attr(LAYER, -200)
-    density, thickness = attr(ATTRS["Density"], -350), attr(ATTRS["Thickness"], -500)
-    vary, shadow = attr(ATTRS["Length Variation"], -650), attr(ATTRS["Root Shadow"], -800)
-    clump, clump_size = attr(ATTRS["Clumping"], -950), attr(ATTRS["Clump Size"], -1100)
-    # coordinate in strand units, and the centre of its clump (a cell Clump Size strands across)
-    p = vmath('SCALE', gi.outputs["Vector"], None, -1000, 0, scale=density)
+    density, thickness = attr("Density", -350), attr("Thickness", -500)
+    vary, shadow = attr("Length Variation", -650), attr("Root Shadow", -800)
+    clump, clump_size = attr("Clumping", -950), attr("Clump Size", -1100)
+    curl, smooth = attr("Curl", -1250), attr("Smoothness", -1400)
+    sss, length, tip = attr("Subsurface", -1550), attr("Length", -1700), attr("Tip Lightness", -1850)
+    # coordinate in strand units
+    p0 = vmath('SCALE', gi.outputs["Vector"], None, -1150, 200, scale=density)
     inv = math('DIVIDE', 1.0, clump_size, -1000, -150)
+    # Curl: at height n a strand rooted at s sits at s + A (cos(a + w n) - cos a, sin(a + w n) - sin a),
+    # A = 0.3 Curl Clump Size cells, w = 2 pi (0.75 + 2 Curl). A clump winds as one lock: the phase a is
+    # 2 pi * the random value (red) of the clump over p, and a strand is drawn only in its own clump.
+    lock = N.new("ShaderNodeTexVoronoi"); lock.voronoi_dimensions = '3D'; lock.feature = 'F1'; lock.location = (-1150, 400)
+    lock.inputs["Scale"].default_value = 1.0
+    L.new(vmath('SCALE', p0, None, -1300, 400, scale=inv), lock.inputs["Vector"])
+    lock_rand = N.new("ShaderNodeSeparateColor"); lock_rand.location = (-1000, 300)
+    L.new(lock.outputs["Color"], lock_rand.inputs[0])
+    a = math('MULTIPLY', lock_rand.outputs[0], 6.2832, -1000, 400)
+    turns = math('ADD', math('MULTIPLY', curl, 2.0, -1150, 550), 0.75, -1000, 550)
+    an = math('ADD', a, math('MULTIPLY', math('MULTIPLY', turns, 6.2832, -850, 550), n, -700, 550), -550, 500)
+    amp = math('MULTIPLY', curl, math('MULTIPLY', clump_size, 0.3, -850, 650), -700, 650)
+    dx = math('MULTIPLY', math('SUBTRACT', math('COSINE', an, 0, -400, 500), math('COSINE', a, 0, -400, 400), -250, 500), amp, -100, 500)
+    dy = math('MULTIPLY', math('SUBTRACT', math('SINE', an, 0, -400, 650), math('SINE', a, 0, -400, 750), -250, 650), amp, -100, 650)
+    off = N.new("ShaderNodeCombineXYZ"); off.location = (50, 550)
+    L.new(dx, off.inputs[0]); L.new(dy, off.inputs[1])
+    p = vmath('SUBTRACT', p0, off.outputs[0], -1000, 0)
+    # the centre of its clump (a cell Clump Size strands across)
     pc = vmath('SCALE', p, None, -850, -100, scale=inv)
     cl = N.new("ShaderNodeTexVoronoi"); cl.voronoi_dimensions = '3D'; cl.feature = 'F1'; cl.location = (-700, -100)
+    cl.inputs["Scale"].default_value = 1.0
     L.new(pc, cl.inputs["Vector"])
     centre = vmath('SCALE', cl.outputs["Position"], None, -550, -100, scale=clump_size)
     # Toward the tip a strand rooted at s sits at s + (centre - s) * k, so the root under p is
@@ -103,6 +193,7 @@ def strands_group():
     widen = math('DIVIDE', 1.0, math('SUBTRACT', 1.0, k, -400, -300), -250, -300)
     q = vmath('SCALE', q0, None, -100, 0, scale=widen)
     cell = N.new("ShaderNodeTexVoronoi"); cell.voronoi_dimensions = '3D'; cell.feature = 'F1'
+    cell.inputs["Scale"].default_value = 1.0
     cell.location = (50, 0)
     L.new(q, cell.inputs["Vector"])
     # radius: Thickness (of half a cell) at the root, a fifth of that at the tip
@@ -110,15 +201,41 @@ def strands_group():
     keep = math('SUBTRACT', 1.0, taper, 200, -250)
     radius = math('MULTIPLY', math('MULTIPLY', thickness, 0.5, 200, -400), keep, 350, -300)
     inside = math('LESS_THAN', cell.outputs["Distance"], radius, 500, -100)
+    # only a strand of this clump: between clumps the lookup lands on roots of others, a gap
+    home = N.new("ShaderNodeTexVoronoi"); home.voronoi_dimensions = '3D'; home.feature = 'F1'; home.location = (200, 300)
+    home.inputs["Scale"].default_value = 1.0
+    L.new(vmath('SCALE', cell.outputs["Position"], None, 50, 300, scale=inv), home.inputs["Vector"])
+    apart = vmath('DISTANCE', home.outputs["Position"], cl.outputs["Position"], 350, 300).node.outputs["Value"]
+    inside = math('MULTIPLY', inside, math('LESS_THAN', apart, 1e-3, 500, 300), 650, -100)
+    moved = vmath('DISTANCE', lock.outputs["Position"], cl.outputs["Position"], 350, 450).node.outputs["Value"]
+    inside = math('MULTIPLY', inside, math('LESS_THAN', moved, 1e-3, 500, 450), 650, -50)
     # strands whose random value is under the variation end early
     rand = N.new("ShaderNodeSeparateColor"); rand.location = (250, 150)
     L.new(cell.outputs["Color"], rand.inputs[0])
     reach = math('SUBTRACT', 1.0, math('MULTIPLY', rand.outputs[0], vary, 400, 200), 550, 200)
     short = math('LESS_THAN', n, reach, 650, 150)
-    alpha = math('MULTIPLY', inside, short, 750, 0)
+    alpha = math('MAXIMUM', math('MULTIPLY', inside, short, 650, 0), attr(FLOOR, -2000), 750, 0)
     L.new(alpha, go.inputs["Alpha"])
     dark = math('MULTIPLY', shadow, math('SUBTRACT', 1.0, n, 500, -600), 700, -600, clamp=True)
     L.new(dark, go.inputs["Shade"])
+    # Normal: the surface's, tilted by 1 - Smoothness toward the comb (the flow's direction along the
+    # surface, world space) and a random direction per strand, so rough fur breaks up the light
+    rough = math('SUBTRACT', 1.0, smooth, 700, -750, clamp=True)
+    comb = N.new("ShaderNodeAttribute"); comb.attribute_type = 'GEOMETRY'; comb.attribute_name = COMB
+    comb.location = (-1300, -2150)
+    to_world = N.new("ShaderNodeVectorTransform"); to_world.vector_type = 'VECTOR'
+    to_world.convert_from = 'OBJECT'; to_world.convert_to = 'WORLD'; to_world.location = (500, -1400)
+    L.new(comb.outputs["Vector"], to_world.inputs[0])
+    jitter = vmath('SUBTRACT', cell.outputs["Color"], None, 500, -1550)
+    jitter.node.inputs[1].default_value = (0.5, 0.5, 0.5)
+    lean = vmath('ADD', vmath('SCALE', to_world.outputs[0], None, 650, -1400, scale=math('MULTIPLY', rough, 0.35, 500, -1700)),
+                 vmath('SCALE', jitter, None, 650, -1550, scale=math('MULTIPLY', rough, 0.8, 500, -1850)), 800, -1450)
+    L.new(vmath('NORMALIZE', vmath('ADD', gi.outputs["Normal"], lean, 950, -1450), None, 1100, -1450), go.inputs["Normal"])
+    L.new(math('SUBTRACT', 1.0, math('MULTIPLY', smooth, 0.7, 550, -900), 700, -900), go.inputs["Roughness"])
+    L.new(math('MULTIPLY', smooth, 0.5, 700, -1050), go.inputs["Sheen"])
+    L.new(sss, go.inputs["Subsurface"])
+    L.new(length, go.inputs["Scale"])
+    L.new(math('MULTIPLY', tip, n, 700, -1200), go.inputs["Tip"])
     return t
 
 
@@ -128,6 +245,7 @@ def _twin(mat, use_uv):
     name = (mat.name if mat else "Fur") + " (fur)"
     twin = next((m for m in bpy.data.materials if m.get(TWIN) == (mat.name if mat else "") and m.get("mp_fur_uv") == use_uv), None)
     if twin is not None:
+        _dress(twin)
         return twin
     if mat is not None:
         twin = mat.copy()
@@ -167,7 +285,72 @@ def _twin(mat, use_uv):
     twin.surface_render_method = 'DITHERED'
     twin.use_backface_culling = False
     game_shells.no_shadow(twin)
+    _dress(twin)
     return twin
+
+
+def _dress(twin):
+    """The twin's Principled BSDFs read the strands' Roughness, Sheen, Subsurface, Normal and Tip
+    lightness; without one, Tip mixes the whole layer toward white or black.
+    Done once per twin (TWIN_REV), so a twin made by an older version is brought up to date."""
+    if twin.get("mp_fur_rev", 1) >= TWIN_REV or twin.node_tree is None:
+        return
+    t = twin.node_tree
+    g = next((n for n in t.nodes if n.bl_idname == "ShaderNodeGroup" and n.node_tree is not None
+              and n.node_tree.name.startswith(STRANDS)), None)
+    if g is None:
+        return
+    g.node_tree = strands_group()
+    twin["mp_fur_rev"] = TWIN_REV
+    N, L = t.nodes, t.links
+    out = g.outputs
+    gx, gy = g.location
+    tip_on = N.new("ShaderNodeMath"); tip_on.operation = 'GREATER_THAN'; tip_on.location = (gx, gy - 300)
+    L.new(out["Tip"], tip_on.inputs[0]); tip_on.inputs[1].default_value = 0.0
+    tip_amt = N.new("ShaderNodeMath"); tip_amt.operation = 'ABSOLUTE'; tip_amt.location = (gx, gy - 450)
+    L.new(out["Tip"], tip_amt.inputs[0])
+    bsdfs = [n for n in N if n.bl_idname == "ShaderNodeBsdfPrincipled"]
+    for k, b in enumerate(bsdfs):
+        bx, by = b.location
+        for name in ("Roughness", "Sheen", "Subsurface"):
+            sock = b.inputs[{"Sheen": "Sheen Weight", "Subsurface": "Subsurface Weight"}.get(name, name)]
+            for link in list(sock.links):
+                L.remove(link)
+            L.new(out[name], sock)
+        for link in list(b.inputs["Subsurface Scale"].links):
+            L.remove(link)
+        L.new(out["Scale"], b.inputs["Subsurface Scale"])
+        for link in list(b.inputs["Subsurface Radius"].links):
+            L.remove(link)
+        b.inputs["Subsurface Radius"].default_value = (1.0, 1.0, 1.0)
+        # combed normals over whatever normal the material had (one strands group reads one normal)
+        if k == 0:
+            if b.inputs["Normal"].is_linked:
+                L.new(b.inputs["Normal"].links[0].from_socket, g.inputs["Normal"])
+            else:
+                geom = N.new("ShaderNodeNewGeometry"); geom.location = (gx - 200, gy - 450)
+                L.new(geom.outputs["Normal"], g.inputs["Normal"])
+        L.new(out["Normal"], b.inputs["Normal"])
+        # tip lightness on the base colour
+        mix = N.new("ShaderNodeMix"); mix.data_type = 'RGBA'; mix.label = "fur tip"; mix.location = (bx - 250, by - 150)
+        a_in, b_in = (next(s for s in mix.inputs if s.name == nm and s.type == 'RGBA') for nm in ("A", "B"))
+        base = b.inputs["Base Color"]
+        if base.is_linked:
+            L.new(base.links[0].from_socket, a_in)
+        else:
+            a_in.default_value = base.default_value
+        L.new(tip_on.outputs[0], b_in); L.new(tip_amt.outputs[0], mix.inputs[0])
+        L.new(next(s for s in mix.outputs if s.type == 'RGBA'), base)
+    if bsdfs:
+        return
+    cut = next((n for n in N if n.bl_idname == "ShaderNodeMixShader" and n.label == "strands"), None)
+    if cut is None or not cut.inputs[2].is_linked:
+        return
+    tone = N.new("ShaderNodeBsdfDiffuse"); tone.location = (gx + 200, gy - 450)
+    L.new(tip_on.outputs[0], tone.inputs["Color"])
+    mix = N.new("ShaderNodeMixShader"); mix.label = "fur tip"; mix.location = (gx + 400, gy - 300)
+    L.new(tip_amt.outputs[0], mix.inputs[0]); L.new(cut.inputs[2].links[0].from_socket, mix.inputs[1])
+    L.new(tone.outputs[0], mix.inputs[2]); L.new(mix.outputs[0], cut.inputs[2])
 
 
 # ------------------------------------------------------------------ the layers (geometry nodes)
@@ -273,8 +456,16 @@ def _fur_group(obj, pairs, use_uv):
     setpos = node("GeometryNodeSetPosition")
     L.new(real.outputs[0], setpos.inputs["Geometry"]); L.new(offset.outputs[0], setpos.inputs["Offset"])
     geo = store(setpos.outputs[0], LAYER, n.outputs[0])
-    for nm, attr in ATTRS.items():
-        geo = store(geo, attr, gi.outputs[nm])
+    lowest = node("ShaderNodeMath", -250, operation='LESS_THAN'); lowest.inputs[1].default_value = 1.5
+    L.new(layer.outputs["Attribute"], lowest.inputs[0])
+    unit = node("ShaderNodeVectorMath", -850, operation='NORMALIZE')
+    L.new(flat.outputs[0], unit.inputs[0])
+    geo = store(geo, COMB, unit.outputs[0], 'FLOAT_VECTOR')
+    for packed, names in PACKED.items():
+        xyz = node("ShaderNodeCombineXYZ", -250)
+        for axis, nm in enumerate(names):
+            L.new(lowest.outputs[0] if nm == FLOOR else gi.outputs[nm], xyz.inputs[axis])
+        geo = store(geo, packed, xyz.outputs[0], 'FLOAT_VECTOR')
     for base, twin in pairs:
         sel = node("GeometryNodeMaterialSelection", -250)
         sel.inputs["Material"].default_value = base
@@ -305,6 +496,16 @@ def add_fur(obj):
     for i in selected:
         marked[i] = True
     attr.data.foreach_set("value", marked)
+    upgrade_all()
+    _build(obj, marked)
+    msg = "%s: shell fur on %d faces (%d in all)" % (obj.name, len(selected), sum(marked))
+    _log(msg)
+    return msg
+
+
+def _build(obj, marked):
+    """(Re)build the modifier for the marked faces, keeping the values of inputs it already had."""
+    me = obj.data
     use_uv = me.uv_layers.active.name if me.uv_layers.active else ""
     # each material used by a fur face, with its twin
     slots = {me.polygons[i].material_index for i in range(len(me.polygons)) if marked[i]}
@@ -322,11 +523,18 @@ def add_fur(obj):
     if mod is not None and mod.node_group is not None:
         keep = {it.name: _get_input(mod, it.identifier) for it in mod.node_group.interface.items_tree
                 if it.item_type == 'SOCKET' and it.in_out == 'INPUT' and it.name != "Geometry"}
+        if "Curl" not in keep and keep.get("Density") is not None:
+            # before Curl, strand cells were a fifth of 1 / Density (the Voronoi's default scale 5)
+            keep["Density"] = min(5000.0, keep["Density"] * 5.0)
+        # values stay by socket identifier, so an input new to this fur would take an old one's value
+        for nm, _kind, default, *_ in INPUTS:
+            keep.setdefault(nm, default)
     else:
         mod = obj.modifiers.new(MODIFIER, 'NODES')
     mod.node_group = _fur_group(obj, pairs, use_uv)
     from .bridge_import import mark_fur
     mark_fur(obj, mod, [twin for _, twin in pairs])
+    obj[OBJECT_KEY] = MODIFIER
     from ..processing.utils import set_geo_nodes_param
     for name, value in keep.items():
         if value is not None:
@@ -338,9 +546,74 @@ def add_fur(obj):
     scene = bpy.context.scene
     if hasattr(scene, "cycles"):
         scene.cycles.transparent_max_bounces = max(scene.cycles.transparent_max_bounces, 4 * 64)
-    msg = "%s: shell fur on %d faces (%d in all)" % (obj.name, len(selected), sum(marked))
-    _log(msg)
-    return msg
+
+
+def outdated(obj):
+    """True when the object's fur modifier misses inputs this version has (made by an older one)."""
+    mod = obj.modifiers.get(MODIFIER)
+    if mod is None or mod.node_group is None:
+        return False
+    have = {it.name for it in mod.node_group.interface.items_tree if it.item_type == 'SOCKET' and it.in_out == 'INPUT'}
+    return any(nm not in have for nm, *_ in INPUTS)
+
+
+def upgrade_all():
+    """Rebuild every older fur in the file (its values kept, new inputs at their defaults). All of them,
+    because furs of one material share its twin, which the rebuild brings up to date too."""
+    done = []
+    for obj in bpy.data.objects:
+        if obj.type != 'MESH' or not outdated(obj):
+            continue
+        attr = obj.data.attributes.get(FUR)
+        if attr is None or attr.domain != 'FACE':
+            continue
+        marked = [False] * len(obj.data.polygons)
+        attr.data.foreach_get("value", marked)
+        _build(obj, marked)
+        done.append(obj.name)
+    if done:
+        _log("custom fur: updated " + ", ".join(done))
+    return done
+
+
+def apply_preset(obj, name):
+    """Write a preset's input values on the object's fur."""
+    mod = obj.modifiers.get(MODIFIER)
+    if mod is None:
+        raise ValueError("%s has no shell fur" % obj.name)
+    if outdated(obj):
+        upgrade_all()
+    from ..processing.utils import set_geo_nodes_param
+    values = dict(PRESETS[name])
+    values["Density"] = min(5000.0, max(1.0, values["Density"] * _metres_per_unit(obj)))
+    for key, value in values.items():
+        set_geo_nodes_param(mod, key, value)
+    obj.update_tag()
+    return "%s: %s fur" % (obj.name, name)
+
+
+def _metres_per_unit(obj):
+    """Metres across one unit of the strands' coordinate on the fur faces: the UV map's (from their
+    area in the world and in UV), or the object's own units without UVs."""
+    me = obj.data
+    scale = sum(abs(s) for s in obj.matrix_world.to_scale()) / 3.0
+    uv = me.uv_layers.active
+    attr = me.attributes.get(FUR)
+    if uv is None:
+        return scale
+    marked = [False] * len(me.polygons)
+    if attr is not None and attr.domain == 'FACE':
+        attr.data.foreach_get("value", marked)
+    world = flat = 0.0
+    for p in me.polygons:
+        if not marked[p.index]:
+            continue
+        world += p.area
+        pts = [uv.uv[i].vector for i in p.loop_indices]
+        flat += abs(sum(pts[i - 1].x * pts[i].y - pts[i].x * pts[i - 1].y for i in range(len(pts)))) / 2.0
+    if flat <= 0.0 or world <= 0.0:
+        return scale
+    return (world / flat) ** 0.5 * scale
 
 
 def _get_input(mod, identifier):
@@ -361,6 +634,10 @@ def remove_fur(obj):
         obj.modifiers.remove(mod)
         if group is not None and group.users == 0:
             bpy.data.node_groups.remove(group)
+    from .bridge_import import KEY_FUR_MODIFIER
+    for key in (OBJECT_KEY, KEY_FUR_MODIFIER):
+        if obj.get(key) == MODIFIER:
+            del obj[key]
     me = obj.data
     attr = me.attributes.get(FUR)
     if attr is not None:
