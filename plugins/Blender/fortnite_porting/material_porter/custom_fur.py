@@ -523,6 +523,33 @@ def zones(obj):
     return []
 
 
+BRIDGE_OFF = "ue_bridge_light_off"  # UE bridge: modifiers it turned off only to spare Blender (still drawn in UE)
+
+
+def zone_visible(obj, zone):
+    """Shown in Blender, or (while the UE bridge renders) turned off by the bridge only to spare Blender."""
+    mod = obj.modifiers.get(zone["modifier"])
+    return mod is not None and (mod.show_viewport or mod.name in obj.get(BRIDGE_OFF, ()))
+
+
+def set_zone_visible(obj, zone, show):
+    """Shows or hides one zone everywhere: Blender's viewport and render, and the UE bridge."""
+    mod = obj.modifiers.get(zone["modifier"])
+    if mod is None:
+        return
+    off = list(obj.get(BRIDGE_OFF, ()))
+    bridge = bpy.context.scene.render.engine == "UE_BRIDGE"
+    if show and bridge:
+        if mod.name not in off:     # UE draws it; Blender keeps it off, as the bridge does
+            obj[BRIDGE_OFF] = off + [mod.name]
+    else:
+        if mod.name in off:
+            off.remove(mod.name)
+            obj[BRIDGE_OFF] = off
+        mod.show_viewport = show
+    mod.show_render = show          # also the update the bridge listens for
+
+
 def active(obj, zs=None):
     zs = zones(obj) if zs is None else zs
     return max(0, min(int(obj.get(ACTIVE_KEY, 0)), len(zs) - 1))

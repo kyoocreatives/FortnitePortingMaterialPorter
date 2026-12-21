@@ -110,6 +110,24 @@ class FPMP_OT_ShellFurZoneActive(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class FPMP_OT_ShellFurZoneVisible(bpy.types.Operator):
+    """Show or hide this zone (Blender and UE)"""
+    bl_idname = "fpmp.shell_fur_zone_visible"
+    bl_label = "Show Fur Zone"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    index: bpy.props.IntProperty(options={'SKIP_SAVE'})
+
+    def execute(self, context):
+        obj = context.active_object
+        zs = custom_fur.zones(obj)
+        if not 0 <= self.index < len(zs):
+            return {'CANCELLED'}
+        z = zs[self.index]
+        custom_fur.set_zone_visible(obj, z, not custom_fur.zone_visible(obj, z))
+        return {'FINISHED'}
+
+
 class FPMP_OT_ShellFurZoneSelect(bpy.types.Operator):
     """Select (or deselect) the active zone's faces"""
     bl_idname = "fpmp.shell_fur_zone_select"
@@ -441,8 +459,12 @@ class FPMP_PT_ShellFur(bpy.types.Panel):
         row = layout.row()
         col = row.box().column(align=True)
         for i, z in enumerate(zs):
-            col.operator(FPMP_OT_ShellFurZoneActive.bl_idname, text=z["name"], icon='STRANDS',
-                         emboss=i == a, depress=i == a).index = i
+            r = col.row(align=True)
+            r.operator(FPMP_OT_ShellFurZoneActive.bl_idname, text=z["name"], icon='STRANDS',
+                       emboss=i == a, depress=i == a).index = i
+            shown = custom_fur.zone_visible(obj, z)
+            r.operator(FPMP_OT_ShellFurZoneVisible.bl_idname, text="", emboss=False,
+                       icon='HIDE_OFF' if shown else 'HIDE_ON').index = i
         side = row.column(align=True)
         if edit:        # a zone is made from an edit-mode selection: hidden, not greyed, in Object Mode
             side.operator(FPMP_OT_AddShellFur.bl_idname, text="", icon='ADD')
@@ -521,7 +543,7 @@ class FPMP_PT_ShellFurSelect(bpy.types.Panel):
 
 
 classes = (FPMP_OT_AddShellFur, FPMP_OT_ShellFurAssign, FPMP_OT_ShellFurUnassign, FPMP_OT_ShellFurZoneRemove,
-           FPMP_OT_ShellFurZoneActive, FPMP_OT_ShellFurZoneSelect, FPMP_OT_RemoveShellFur, FPMP_OT_ShellFurPreset,
+           FPMP_OT_ShellFurZoneActive, FPMP_OT_ShellFurZoneVisible, FPMP_OT_ShellFurZoneSelect, FPMP_OT_RemoveShellFur, FPMP_OT_ShellFurPreset,
            FPMP_OT_UpdateShellFur, FPMP_MT_ShellFurPresets, FurSelectSettings, FPMP_OT_FurSelect,
            FPMP_OT_FurLoadTextures, FPMP_OT_FurPickColour, FPMP_OT_FurSelectLinked, FPMP_OT_FurSelectGrow,
            FPMP_PT_ShellFur, FPMP_PT_ShellFurSelect)
