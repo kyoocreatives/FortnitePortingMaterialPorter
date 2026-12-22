@@ -5,6 +5,10 @@ An unofficial fork of [FortnitePorting](https://github.com/h4lfheart/FortnitePor
 **Version numbers:** versions now read like `fpv-4.3.5/mpv-1.13.0`: the FortnitePorting version this fork is merged with, then the fork's own version. They replace `4.0.0-mp.N`.
 
 **This release**
+- Fortnite 44.10: LEGO outfits import again (they stopped with "no Mutable model").
+- Fortnite 44.10: Rocket Racing cars get their colours and parts from the game's data again.
+
+**Since 1.17.0**
 - Updates in the app: from this version on, a new release downloads and installs itself when the app starts (a small window shows the progress), then the app opens again. No more downloading the exe by hand. The download must match the checksum GitHub lists for the release.
 - Merged with FortnitePorting 4.3.10: command palette (Ctrl+K), level filters for builds, faster asset loading, new page navigation.
 - Fortnite 44.10: idle effects of outfit parts read from their new data.
