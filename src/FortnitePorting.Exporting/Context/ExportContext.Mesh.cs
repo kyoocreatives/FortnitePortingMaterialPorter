@@ -166,7 +166,8 @@ public partial class ExportContext
             var material = overrideMaterials[idx];
             if (material is null) continue;
 
-            exportMesh.OverrideMaterials.AddIfNotNull(Material(material, idx));
+            foreach (var slot in SectionSlots(exportMesh, idx))     // MP
+                exportMesh.OverrideMaterials.AddIfNotNull(Material(material, slot));
         }
 
         return exportMesh;
@@ -189,7 +190,8 @@ public partial class ExportContext
             var material = overrideMaterials[idx];
             if (material is null) continue;
             
-            exportMesh.OverrideMaterials.AddIfNotNull(Material(material, idx));
+            foreach (var slot in SectionSlots(exportMesh, idx))     // MP
+                exportMesh.OverrideMaterials.AddIfNotNull(Material(material, slot));
         }
 
         if (meshComponent.LODData?.FirstOrDefault()?.OverrideVertexColors is { } overrideVertexColors)
@@ -284,6 +286,7 @@ public partial class ExportContext
         var lod = dto.LODs.FirstOrDefault(l => !l.IsNanite) ?? dto.LODs[0];
         foreach (var (index, section) in lod.Sections.Enumerate())
         {
+            exportPart.SectionMaterials.Add(section.MaterialIndex);     // MP
             var slot = dto.GetMaterial(section);
             if (slot?.Material is not { } packageIndex) continue;
             if (!packageIndex.TryLoad(out var materialObject)) continue;
