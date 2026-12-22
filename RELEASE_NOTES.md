@@ -5,6 +5,8 @@ An unofficial fork of [FortnitePorting](https://github.com/h4lfheart/FortnitePor
 **Version numbers:** versions now read like `fpv-4.3.5/mpv-1.13.0`: the FortnitePorting version this fork is merged with, then the fork's own version. They replace `4.0.0-mp.N`.
 
 **This release**
+- Winterfest lodge map: the fog is see-through again; it was drawn as large solid balls.
+- Fortnite 44.10: layered materials (several texture layers blended together) and some dithers are read correctly again.
 - LEGO houses and other whole builds (such as Galactic Lodge) export the finished build; they came out empty.
 - Fortnite 44.10: LEGO outfits import again (they stopped with "no Mutable model").
 - Fortnite 44.10: Rocket Racing cars get their colours and parts from the game's data again.
