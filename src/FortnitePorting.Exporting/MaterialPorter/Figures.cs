@@ -164,8 +164,15 @@ public static class Figures
         return null;
     }
 
-    /// <summary>A LEGO prop's or build's actor class, loaded.</summary>
+    /// <summary>A LEGO prop's or build's actor class, loaded; for a guided build (a whole house), the finished build it shows: its own actor starts empty.</summary>
     public static UBlueprintGeneratedClass? PropActor(UObject item)
+    {
+        if (ItemActor(item) is not { } actor) return null;
+        return TimeOfDay.Chain(actor)
+            .Select(c => c.ClassDefaultObject?.Load()?.GetOrDefault<UBlueprintGeneratedClass?>("DisplayActorClass")).FirstOrDefault(d => d is not null) ?? actor;
+    }
+
+    private static UBlueprintGeneratedClass? ItemActor(UObject item)
     {
         if (item.GetOrDefault<UBlueprintGeneratedClass?>("BuildingActorClassToPreview") is { } preview) return preview;
         if (!item.TryGetValue(out FInstancedStruct[] dataList, "DataList")) return null;
