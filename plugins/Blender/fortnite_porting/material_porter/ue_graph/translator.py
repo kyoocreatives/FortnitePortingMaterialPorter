@@ -2,6 +2,7 @@
 
 import contextlib
 import math
+import re
 from contextlib import contextmanager
 
 from .core import (
@@ -12,7 +13,9 @@ from .core import (
     NORMAL_PASS,
     SCENE_PASS,
     PIN_ATTRIBUTE,
+    CUSTOMIZED_UV,
     PIXEL_NORMAL,
+    VERTEX_PASS,
     SECTION_KEY,
     T,
     TexRef,
@@ -25,7 +28,9 @@ from .core import (
     blender_vmath,
     reuse_key,
     inner_path,
+    as_attrs,
     attribute_default,
+    attribute_name,
     linked,
     load_graph,
 )
@@ -75,6 +80,8 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
         if parent is None or parent.tree != tree:
             # a new tree can reuse a removed tree's address
             self._made.clear()
+        # translating what the vertex shader works out (vertex_pass)
+        self.vertex_stage = False
         # clip()s of the material's own graph: where one is 0 the pixel isn't drawn
         self.clips = []
 
@@ -475,6 +482,10 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
         g = self.graph(path)
         pins = (g.editor_data() or {}).get("Properties") or {}
         self.carried = tuple(CARRIED) + tuple(n for n in names if n not in CARRIED)
+        customized = self.customized_uvs(g, pins)
+        if customized:
+            self.env.customized_uvs = customized
+            self.carried += tuple("CustomizedUV%d" % i for i in sorted(customized))
         # a material that writes the virtual texture it reads (Fortnite's landscapes on PC): the read is its own output
         self.rvt_output = (g, next((x for x in g.o if T(x) == "RuntimeVirtualTextureOutput"), None))
         if self.rvt_output[1] is None:
@@ -496,7 +507,9 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
                     nv = self.input(g, pins["MaterialAttributes"], {"_id": PIXEL_NORMAL}, None)
                     return (nv.s if nv is not None and isinstance(nv.s, Attrs) else Attrs()).get("Normal")
             self._normal_src = normal
-            out = {n: attrs.get(n) if front is None or n in FRONT_ATTRIBUTES else self.pin_value(g, pins, n)
+            if customized:
+                self._vertex_src = lambda: as_attrs(self.input(g, pins["MaterialAttributes"], {"_id": VERTEX_PASS}, None))
+            out = {n: self.vertex_attribute(n) if customized and n == "WorldPositionOffset" else attrs.get(n) if front is None or n in FRONT_ATTRIBUTES else self.pin_value(g, pins, n)
                    for n in names}
             out.update(self.water_outputs(g))
             self.prune_unused()
@@ -511,6 +524,50 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
             out[n] = self.pin_value(g, pins, n)
         out.update(self.water_outputs(g))
         return out
+
+    @staticmethod
+    def customized_uvs(g, pins):
+        """The UVs a material's vertex shader sets (Customized UVs), by the Set Material Attributes nodes of its own
+        graph: its pixel shader reads those in place of the mesh's."""
+        if not linked(pins.get("MaterialAttributes")):
+            return frozenset()
+        found = set()
+        for x in g.o:
+            if T(x) == "SetMaterialAttributes":
+                p = x.get("Properties") or {}
+                for guid, ref in zip(p.get("AttributeSetTypes") or [], (p.get("Inputs") or [])[1:]):
+                    m = re.fullmatch(r"CustomizedUV(\d)", attribute_name(guid, ref.get("InputName")))
+                    if m and linked(ref):
+                        found.add(int(m.group(1)))
+        return frozenset(found)
+
+    @contextlib.contextmanager
+    def vertex_pass(self):
+        """What UE's vertex shader works out (World Position Offset, Customized UVs), in a frame of its own: there UVs
+        are the mesh's, and the position and normal those before World Position Offset."""
+        saved = self.section, self.vertex_stage
+        self.section, self.vertex_stage = [VERTEX_PASS], True
+        try:
+            yield
+        finally:
+            self.section, self.vertex_stage = saved
+
+    def vertex_attribute(self, name):
+        def make():
+            with self.vertex_pass():
+                return self._vertex_src().get(name)
+        return self.shared("vertex " + name, make)
+
+    def texture_coordinate(self, index):
+        """UE's TexCoord[index]: the mesh's UV, or the one the vertex shader sets."""
+        if index not in getattr(self.env, "customized_uvs", ()):
+            return self.env.uv(index)
+        if self.function is not None:
+            v = self.function.env_input(CUSTOMIZED_UV + str(index), 'NodeSocketVector', None, "UV%d, as the vertex shader leaves it" % index)
+            return Val(v.s, 2)
+        if self.vertex_stage:
+            return self.env.uv(index)
+        return self.vertex_attribute("CustomizedUV%d" % index)
 
     def pin_value(self, g, pins, n):
         """Attribute n from the root's own output pin: linked, typed in, else UE's default."""
@@ -819,7 +876,7 @@ class Translator(StaticsMixin, AttributesMixin, MathsMixin, GeometryMixin, Rende
             return Val(TexRef(self.tex_param(p, self.tex_key(p.get("Texture"))), "Volume" in tex,
                               str(p.get("SamplerType", "")), "Texture2DArray" in tex), 0)
         if t == "TextureCoordinate":
-            uv = env.uv(int(p.get("CoordinateIndex", 0)))
+            uv = self.texture_coordinate(int(p.get("CoordinateIndex", 0)))
             ut, vt = float(p.get("UTiling", 1.0)), float(p.get("VTiling", 1.0))
             if ut != 1.0 or vt != 1.0:
                 uv = self.vmath('MULTIPLY', uv, self.const((ut, vt, 0.0), 2), out_w=2)

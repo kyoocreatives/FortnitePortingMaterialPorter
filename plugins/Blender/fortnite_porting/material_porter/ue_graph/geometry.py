@@ -1,6 +1,6 @@
 """Transforms, normals and positions."""
 
-from .core import BOUNDS_CENTRE, HEAD_SOCKET, PIXEL_NORMAL, POSITION_SPACES, VECTOR_SPACES, Val, comps3
+from .core import BOUNDS_CENTRE, HEAD_SOCKET, PIXEL_NORMAL, POSITION_SPACES, VECTOR_SPACES, VERTEX_NORMAL, Val, comps3
 
 
 class GeometryMixin:
@@ -112,6 +112,11 @@ class GeometryMixin:
         return self.shared("bitangent", make)
 
     def vertex_normal(self):
+        if getattr(self.env, "customized_uvs", None):
+            if self.function is not None:
+                return self.function.env_input(VERTEX_NORMAL, 'NodeSocketVector', (0.0, 0.0, 1.0), "UE VertexNormalWS")
+            if self.vertex_stage:
+                return self.env.rest_normal()
         # Blender's Normal faces the viewer, UE's VertexNormalWS doesn't flip on a back face (inverted-hull outlines)
         return self._hook("vertex_normal", lambda: self.shared("vertex normal", lambda: self.from_blender(self.vmath(
             'SCALE', self._geometry("Normal"), self.binop('SUBTRACT', self.const(1.0), self.binop(

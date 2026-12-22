@@ -591,6 +591,9 @@ def load_graph(path):
     return g
 
 
+CUSTOMIZED_UV = "Customized UV "    # a function group's input for a UV the material's vertex shader sets (+ its index)
+VERTEX_POSITION, VERTEX_NORMAL = "Vertex Position", "Vertex Normal"     # and, in such a material, for these two
+VERTEX_PASS = "Vertex pass"        # the frame of what the vertex shader works out (Translator.vertex_pass)
 PIXEL_NORMAL = "PixelNormalWS"     # a function group's PixelNormalWS input (env.group_input fills it)
 NORMAL_PASS = "Normal pass"        # the frame the Normal's own pass is made in (Translator.normal_pass)
 SCENE_PASS = "Scene behind"        # the frame of Emissive with SceneColor 1 (Translator.emissive_per_scene)

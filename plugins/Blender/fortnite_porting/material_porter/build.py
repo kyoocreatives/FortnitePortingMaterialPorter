@@ -1251,7 +1251,7 @@ def build_one(entry, app, objects=(), make_env=None):
     # a particle's material also moves its vertices (World Position Offset: a zero-width lightning strip
     # thickened towards the camera, a mesh bent along a spline)
     # foliage too: the game's wind (trunk sway, branch and leaf flutter) is its World Position Offset
-    moving = entry.get("particle") or entry.get("moves") or entry.get("folds") or env.foliage
+    moving = entry.get("particle") or entry.get("moves") or entry.get("folds") or entry.get("builds") or env.foliage
     names = CARRIED + ("WorldPositionOffset",) if moving else CARRIED
     vals = tr.material_attributes(app.local(entry["graph"]), names)
     st = settings(entry)
@@ -1377,7 +1377,7 @@ def shape_key(entry):
     """What decides a build's node trees beyond its parameter values: the master's graph, static switches and masks,
     blend/shading overrides and subsurface profile. Instances alike in all of it differ only in parameter values
     (the material's group-node inputs) and texture images."""
-    k = {g: entry.get(g) for g in ("graph", "master", "switches", "masks", "overrides", "asset", "subsurface", "sprite", "ribbon", "particle", "moves", "folds", "shell", "cosmetic", "fixed", "landscape_layers", "landscape_channels", "landscape_world", "landscape_images", "biome_maps", "biome_rects", "biome_follow", "landscape_dropped")}
+    k = {g: entry.get(g) for g in ("graph", "master", "switches", "masks", "overrides", "asset", "subsurface", "sprite", "ribbon", "particle", "moves", "folds", "builds", "shell", "cosmetic", "fixed", "landscape_layers", "landscape_channels", "landscape_world", "landscape_images", "biome_maps", "biome_rects", "biome_follow", "landscape_dropped")}
     k["head"] = _is_head(entry)
     if entry.get("cap"):        # a texture cap (per import): a copy keeps its source's unswapped images
         k["cap"] = entry["cap"]

@@ -14,7 +14,7 @@ from collections import namedtuple
 
 import bpy
 
-from . import bridge_import, build, dxil, fallback, params
+from . import bridge_import, build, construction, dxil, fallback, params
 from .app_client import AppClient, AppError
 from ..logger import Log
 from ..processing.enums import EExportType, ExportCategory
@@ -414,6 +414,8 @@ def _bridge_preview(context, material_data, texture_data, override_parameters):
 def build_exact(context, material_data, texture_data=None, override_parameters=None, obj=None):
     """The exact Blender material for FP's material data, or None (FP's presets then). A Bridge import's: a preview."""
     if bridge_import.on(context):
+        if construction.is_build(material_data.get("BaseMaterialPath")):
+            construction.tag(obj)       # UE Bridge sends it on
         return _bridge_preview(context, material_data, texture_data, override_parameters)
     if bpy.app.version < (5, 0, 0):
         return None
@@ -480,6 +482,11 @@ def build_exact(context, material_data, texture_data=None, override_parameters=N
              for x in material_data.get("Scalars") or []):
         entry["folds"] = True
         entry["variant"] = _digest("%s folds" % entry.get("variant", ""))
+    # a player build's planks fly in (material_porter.construction)
+    if construction.is_build(entry.get("master")):
+        construction.prepare(entry)
+        construction.tag(obj)
+        entry["variant"] = _digest("%s builds" % entry.get("variant", ""))
     # import's subsurface values (fur its own); a cosmetic's materials get the controls even where the game doesn't scatter
     sss = subsurface(context, material_data)
     entry["cosmetic"] = cosmetic_material(context, material_data)

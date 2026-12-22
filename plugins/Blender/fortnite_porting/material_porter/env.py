@@ -15,10 +15,10 @@ import re
 
 import bpy
 
-from . import display_lut, landscape_layers, world
+from . import construction, display_lut, landscape_layers, world
 from .images import own
 from .ue_graph.core import section_name
-from .ue_graph import BOUNDS_MAX, BOUNDS_MIN, PART_BOUNDS_MAX, PART_BOUNDS_MIN, PIXEL_NORMAL, WATER_DEPTH_DEFAULT, Val
+from .ue_graph import BOUNDS_MAX, BOUNDS_MIN, PART_BOUNDS_MAX, PART_BOUNDS_MIN, CUSTOMIZED_UV, PIXEL_NORMAL, VERTEX_NORMAL, VERTEX_POSITION, WATER_DEPTH_DEFAULT, Val
 
 # A vector parameter that names a colour gets a colour socket (a picker); any other (offset, direction, channel, size)
 # gets a vector socket, because a colour socket clamps negatives to 0
@@ -213,8 +213,26 @@ class MaterialEnv:
     def world_position(self, camera_relative=False):
         if self.probe is not None:
             return self.tr.const(self.probe, 3)
-        p = self.once("wpos", lambda: self._ue(Val(self._geo().outputs["Position"], 3), 100.0))
+        if self.customized_uvs and self.tr.function is not None:
+            p = self.tr.function.env_input(VERTEX_POSITION, 'NodeSocketVector', None, "UE's world position (cm)")
+        elif self.tr.vertex_stage:
+            p = self.once("rest wpos", lambda: self._ue(self._rest("PS_LOCAL_POSITION", 'POINT'), 100.0))
+        else:
+            p = self.once("wpos", lambda: self._ue(Val(self._geo().outputs["Position"], 3), 100.0))
         return self.tr.vmath('SUBTRACT', p, self.camera_position(), out_w=3) if camera_relative else p
+
+    # UVs the material's vertex shader sets (Translator.customized_uvs)
+    customized_uvs = frozenset()
+
+    def _rest(self, name, kind):
+        """A mesh attribute of the importer's, object to world: World Position Offset moves Blender's own position and
+        normal, in the pixels too, where UE's vertex shader starts from the mesh's."""
+        n = self.tr.node("ShaderNodeAttribute", name, attribute_type='GEOMETRY', attribute_name=name)
+        return self.tr.blender_transform(Val(n.outputs["Vector"], 3), 'OBJECT', 'WORLD', kind == 'POINT')
+
+    def rest_normal(self):
+        return self.once("rest normal", lambda: self.tr.vmath(
+            'NORMALIZE', self._ue(self._rest("PS_LOCAL_NORMAL", 'NORMAL')), out_w=3))
 
     def camera_position(self):
         def make():
@@ -671,6 +689,11 @@ class MaterialEnv:
         flag = tr.math('MULTIPLY', flag, covered)
         if w == 1:
             data = attr("mp_cpd%d" % index)
+            if self.entry.get("builds") and index in (construction.PHASE, construction.NORMALIZED):
+                built = tr.math('MULTIPLY', attr(construction.BUILD), tr.const(0.01))
+                if index == construction.PHASE:
+                    built = tr.math('MULTIPLY', built, attr("mp_cpd0"))
+                data = tr.math('ADD', data, built)
             return tr.math('ADD', v, tr.math('MULTIPLY', tr.math('SUBTRACT', data, v), flag))
         data = tr.combine([attr("mp_cpd%d" % (index + i)) for i in range(3)])
         return tr.vmath('ADD', v, tr.vmath('SCALE', tr.vmath('SUBTRACT', data, v, out_w=3), flag, out_w=3), out_w=3)
@@ -851,6 +874,12 @@ class MaterialEnv:
         """A function group's parameter socket, fed from where the group is called."""
         if key == PIXEL_NORMAL:
             return self.tr.pixel_normal()
+        if key == VERTEX_POSITION:
+            return self.world_position()
+        if key == VERTEX_NORMAL:
+            return self.tr.vertex_normal()
+        if key.startswith(CUSTOMIZED_UV):
+            return self.tr.texture_coordinate(int(key[len(CUSTOMIZED_UV):]))
         if key.startswith("P: "):
             return self.scalar(key[3:], self._defaults.get(key, 0.0))
         if key.startswith("V: "):

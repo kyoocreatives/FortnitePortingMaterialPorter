@@ -570,6 +570,8 @@ def register():
     menus.register()
     from . import elim_op
     elim_op.register()              # the elimination effect on a character
+    from ..material_porter import construction
+    construction.register()         # a building piece's Construction panel
     landscape_paint.register()
     rig_ui.register()
     vehicle_rig.register()          # registers the armature's fpmp_ground property
@@ -595,6 +597,8 @@ def unregister():
     menus.unregister()
     from . import elim_op
     elim_op.unregister()
+    from ..material_porter import construction
+    construction.unregister()
     del bpy.types.Scene.fpmp_animated_materials
     from . import fur_op
     fur_op.unregister()
