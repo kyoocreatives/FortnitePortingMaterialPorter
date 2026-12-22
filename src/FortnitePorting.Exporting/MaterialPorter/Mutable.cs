@@ -1,6 +1,7 @@
 #nullable disable
 using System.Reflection;
 using global::CUE4Parse.FileProvider;
+using global::CUE4Parse.UE4.Assets.Exports.CustomizableObject.Mutable;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -77,6 +78,22 @@ public sealed class MutableProgram
         return map;
     }
 
+    // the same for 44.10's codes, read off its figure and car programs
+    static readonly byte[] Ue6LaterOps = BuildUe6LaterOps();
+    static byte[] BuildUe6LaterOps()
+    {
+        var map = Enumerable.Repeat((byte)255, 256).ToArray();
+        void Shift(int from, int to, int by) { for (var c = from; c <= to; c++) map[c + by] = (byte)c; }
+        Shift(0, 6, 0);       // bool
+        Shift(8, 16, 1);      // int, scalar
+        Shift(19, 29, 3);     // colour
+        Shift(70, 105, 3);    // mesh, LOD, skeletal mesh cond/switch/new
+        Shift(107, 107, 2);   // skeletal mesh merge
+        Shift(115, 122, 10);  // skeletal mesh object convert, instance
+        Shift(123, 148, 12);  // layout, material
+        return map;
+    }
+
     public IReadOnlyList<Param> Parameters => parameters;
     public bool Has(string name) => index.ContainsKey(name);
     public Param Get(string name) => index.TryGetValue(name, out var i) ? parameters[i] : null;
@@ -105,7 +122,9 @@ public sealed class MutableProgram
         };
         if (provider.Versions.Game >= global::CUE4Parse.UE4.Versions.EGame.GAME_UE6_0)
         {
-            p.opMap = Ue6Ops;
+            var later = program is FProgram { NoRanges: true }; // 44.10
+            p.opMap = later ? Ue6LaterOps : Ue6Ops;
+            if (later) (p.objectFrom, p.objectParam) = (175, 179);
             p.lodsArg = 17; // skeletal mesh new gained an int32 list before its LODs
         }
         var states = Json(Member(program, "States"));
@@ -136,17 +155,18 @@ public sealed class MutableProgram
         Get(param) is { } par && name != null && par.Values.TryGetValue(name, out var v) ? v : null;
 
     // ------------------------------------------------------------ evaluation
-    // the op table below is 5.8's; UE 6.0 (Fortnite 43.00) inserted ops, so its codes are mapped back
+    // the op table below is 5.8's; UE 6.0 (Fortnite 43.00, then 44.10) inserted ops, so its codes are mapped back
     byte[] opMap = Identity;
     int lodsArg = 13;
+    byte objectFrom = 166, objectParam = 170;
     byte Op(int o) => opMap[code[o]];
-    // UE 6.0's material parameter op takes an object (166) made from the parameter (170) instead of its index
+    // UE 6.0's material parameter op takes an object (objectFrom) made from the parameter (objectParam) instead of its index
     uint MaterialParam(int o)
     {
         if (opMap == Identity) return U(o + 1);
         var a = Off(U(o + 1));
-        if (code[a] == 166) a = Off(U(a + 1));
-        return code[a] == 170 ? U(a + 1) : throw new NotSupportedException($"Mutable material parameter source op {code[a]} at {a}");
+        if (code[a] == objectFrom) a = Off(U(a + 1));
+        return code[a] == objectParam ? U(a + 1) : throw new NotSupportedException($"Mutable material parameter source op {code[a]} at {a}");
     }
 
     uint U(int o) => BitConverter.ToUInt32(code, o);

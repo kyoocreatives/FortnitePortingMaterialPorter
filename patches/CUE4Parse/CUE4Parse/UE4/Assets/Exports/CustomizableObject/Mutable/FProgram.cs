@@ -8,6 +8,7 @@ using CUE4Parse.UE4.Assets.Exports.CustomizableObject.Mutable.Mesh.Skeleton;
 using CUE4Parse.UE4.Assets.Exports.CustomizableObject.Mutable.Parameters;
 using CUE4Parse.UE4.Assets.Exports.CustomizableObject.Mutable.Roms;
 using CUE4Parse.UE4.Assets.Readers;
+using CUE4Parse.UE4.Exceptions;
 using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Objects.Engine.Curves;
 using CUE4Parse.UE4.Objects.UObject;
@@ -90,6 +91,8 @@ public class FProgram
     public Dictionary<uint, FName>? ConstantNames;
     /** Constant Mesh Sockets */
     public Dictionary<uint, FMeshSocket>? ConstantSockets;
+    /** Whether this is Fortnite 44.10's layout (FMutableArchive.NoRanges), whose op codes differ from 43.00's too. */
+    [JsonIgnore] public bool NoRanges;
     /** Game Dependent Data */
     public object? CustomData;
 
@@ -180,8 +183,7 @@ public class FProgram
         ConstantSkeletons = Ar.ReadPtrArray(() => new FSkeleton(Ar));
         if (Ar.Game < GAME_UE5_7) ConstantPhysicsBodies = Ar.ReadPtrArray(() => new FPhysicsBody(Ar));
         if (Ar.Game >= GAME_UE6_0) ConstantKeyTables = Ar.ReadArray(() => new FKeyTable(Ar));
-        Parameters = Ar.ReadArray(() => new FParameterDesc(Ar));
-        Ranges = Ar.ReadArray(() => new FRangeDesc(Ar));
+        ReadParameters(Ar);
         ParameterLists = Ar.ReadArray(Ar.ReadArray<ushort>);
         if (Ar.Game >= GAME_UE5_8) RelevantParameterList = Ar.ReadMap(Ar.Read<uint>, Ar.Read<int>);
         // UE 6.0: a second address-to-index map like RelevantParameterList (role unknown)
@@ -192,6 +194,31 @@ public class FProgram
             ConstantNames = Ar.ReadMap(Ar.Read<uint>, Ar.ReadFName);
             ConstantSockets = Ar.ReadMap(Ar.Read<uint>, () => new FMeshSocket(Ar));
         }
+    }
+
+    // Fortnite 44.10 dropped the ranges (each parameter's and the program's) without a version change: 43.00 is UE 6.0 too
+    private void ReadParameters(FMutableArchive Ar)
+    {
+        var start = Ar.Position;
+        if (Ar.Game >= GAME_UE6_0)
+        {
+            try
+            {
+                Ar.NoRanges = true;
+                Parameters = Ar.ReadArray(() => new FParameterDesc(Ar));
+                Ranges = [];
+                NoRanges = true;
+                return;
+            }
+            catch (Exception e) when (e is ParserException or NotSupportedException or IOException)
+            {
+                Ar.NoRanges = false;
+                Ar.Position = start;
+            }
+        }
+
+        Parameters = Ar.ReadArray(() => new FParameterDesc(Ar));
+        Ranges = Ar.ReadArray(() => new FRangeDesc(Ar));
     }
 }
 

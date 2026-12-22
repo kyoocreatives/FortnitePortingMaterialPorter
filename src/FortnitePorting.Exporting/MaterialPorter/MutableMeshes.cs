@@ -71,7 +71,7 @@ public sealed class MutableMeshes
             files[block.FileId] = file = OpenFile(block.FileId);
         if (file is null) return null;
         file.Position = (long)block.Offset;
-        return new FMesh(new FMutableArchive(file));
+        return new FMesh(new FMutableArchive(file) { NoRanges = Program.NoRanges });
     }
 
     /// <summary>

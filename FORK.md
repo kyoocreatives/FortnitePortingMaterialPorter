@@ -93,7 +93,7 @@ with the check changed.
   `# MP` (Python) or `<!-- MP -->` (XAML). Larger UI additions are fork UserControls placed there.
 - `patches/CUE4Parse/`: whole files laid over the `external/CUE4Parse` submodule (which the fork
   can't push to). Both workflows copy them in after checkout. They read UE 5.6 splines and the mixed
-  5.3/5.4 layouts of Fortnite 28.00 builds, the 5.6 ray tracing data of 33.x (UE 5.5) meshes, and 43.00's (UE 6.0) Mutable programs and meshes, 44.00's material shader maps, and keep a GPU Niagara script's cooked shader resources unread (`UNiagaraScript.RawScriptResources`) and read each Niagara shader's data interface parameter offsets (`FNiagaraShaderMapContent.ReadShader`, a `ReadShader` hook in `MaterialResourceTypes.cs`). After
+  5.3/5.4 layouts of Fortnite 28.00 builds, the 5.6 ray tracing data of 33.x (UE 5.5) meshes, and the Mutable programs and meshes of 43.00 and 44.10 (both UE 6.0), 44.00's material shader maps, and keep a GPU Niagara script's cooked shader resources unread (`UNiagaraScript.RawScriptResources`) and read each Niagara shader's data interface parameter offsets (`FNiagaraShaderMapContent.ReadShader`, a `ReadShader` hook in `MaterialResourceTypes.cs`). After
   updating the submodule, drop the ones upstream now handles.
 
 ## Releases
