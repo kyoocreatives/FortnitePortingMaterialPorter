@@ -1257,6 +1257,54 @@ check("Euler to quaternion", snippet("2658b7cc", {"M_PI": lambda g: g.add("Const
       quat_ref((30.0, -50.0, 120.0)))
 
 
+def sphere_ref(ro, rd, sc, sr, depth):
+    dot = lambda a, b: sum(p * q for p, q in zip(a, b))
+    sd = [a - b for a, b in zip(ro, sc)]
+    b, c = 2 * dot(rd, sd), dot(sd, sd) - sr * sr
+    h = math.sqrt(max(b * b - 4 * c, 0))
+    t1, t2 = (b - h) * .5, (b + h) * .5
+    valid = t2 >= 0 and t1 <= depth
+    t1, t2 = -max(t1, 0) / sr, -min(t2, depth) / sr
+    sd = [x / sr for x in sd]
+    b, c = dot(rd, sd), dot(sd, sd) - 1
+    path = lambda t: c * t + b * t * t + t * t * t / 3
+    return (path(t2) - path(t1)) * .75 * valid
+
+
+def sphere(ro, sr, depth, rd=(-1.0, 0.0, 0.0)):
+    got = snippet("26d7109a", {"ro": lambda g: vector(g, ro), "rd": lambda g: vector(g, rd), "sc": lambda g: vector(g, (0.0, 0.0, 0.0)),
+                               "sr": lambda g: scalar(g, sr), "depth": lambda g: scalar(g, depth)}, "CMOT_Float1")
+    return got, sphere_ref(ro, rd, (0, 0, 0), sr, depth)
+
+
+for name, args in (("through the centre", ((-300.0, 0.0, 0.0), 100.0, 1e5)), ("off centre", ((-300.0, 60.0, 0.0), 100.0, 1e5)),
+                   ("from inside", ((-20.0, 30.0, 0.0), 100.0, 1e5)), ("cut by the scene", ((-300.0, 0.0, 0.0), 100.0, 290.0)),
+                   ("behind the scene", ((-300.0, 0.0, 0.0), 100.0, 50.0)), ("missed", ((-300.0, 150.0, 0.0), 100.0, 1e5)),
+                   ("behind the camera", ((300.0, 0.0, 0.0), 100.0, 1e5))):
+    got, want = sphere(*args)
+    check("fog sphere " + name, got, want, tol=1e-4)
+check("Schlick phase", snippet("0cd75cf9", {"CosTheta": lambda g: scalar(g, 0.5), "k": lambda g: scalar(g, 0.4)}, "CMOT_Float1"),
+      (1 - 0.16) / (4 * math.pi * 1.2 ** 2))
+check("log2", snippet("31595e7d", {"X": lambda g: scalar(g, 8.0)}, "CMOT_Float1"), 3.0)
+check("long lat", tuple(snippet("2b7ff9c7", {"InVector": lambda g: vector(g, (0.6, 0.0, 0.8))}, "CMOT_Float2"))[:2],
+      ((1 + math.atan2(0.6, -0.0) / math.pi) / 2, math.acos(0.8) / math.pi), tol=1e-4)
+check("SH decode", snippet("09f3f7fd", {"SH": lambda g: vector(g, (1.0, 0.2, 0.4)), "Direction": lambda g: vector(g, (0.0, 3.0, 4.0))},
+                           "CMOT_Float1"), 0.282095 + 0.488603 * (0.2 * 0.8 + 0.4 * 0.6), tol=1e-4)
+for (x, y), want in (((0.5, 0.5), 0.1), ((1.5, 0.5), 12.0), ((2.5, 1.5), 11.0), ((7.5, 6.5), 13.0)):
+    check("bayer 4x4 at %d %d" % (x, y), snippet("de16fe5c", {"PixelPosition": lambda g: vector(g, (x, y, 0.0))}, "CMOT_Float1"), want / 8, tol=1e-4)
+check("dither 5, its other input name", snippet("7de3114d", {"Input": lambda g: vector(g, (7.3, 3.9, 0.0))}, "CMOT_Float1"), 3.0)
+
+
+def component(code):
+    return expr(lambda g: g.add("Custom", Code=code, OutputType="ECustomMaterialOutputType::CMOT_Float1",
+                                Inputs=[{"InputName": "a", "Input": R(vector(g, (0.5, 0.2, 0.9)))}]))[0]
+
+
+check("component max of 3", component("float1 (max (max (a.x,a.y),a.z));"), 0.9)
+check("component max of 2", component("float1 (max (a.x,a.y));"), 0.5)
+check("component min of 3", component("float1 (min (min (a.x,a.y),a.z));"), 0.2)
+
+
 def custom_out(key, out, inputs, **over):
     """A snippet's AdditionalOutputs (output index 1..)."""
     CUSTOM_HASHES[__import__("hashlib").sha1(b"__hash__").hexdigest()[:8]] = CUSTOM_HASHES[key]

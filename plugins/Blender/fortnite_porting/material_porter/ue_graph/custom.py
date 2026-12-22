@@ -145,6 +145,75 @@ class CustomMixin(StudsMixin):
                           self.math('COMPARE', c, self.const(2.0), self.const(0.0)))
         return self.binop('SUBTRACT', self.const(1.0), self.binop('MULTIPLY', half, self.const(0.5)))
 
+    def custom_bayer4(self, ins, p):
+        # M[x % 4][y % 4] / 8, M the 4x4 Bayer matrix: 4 B(low bits) + B(high bits), B(a, b) = 3a + 2b - 4ab; M[0][0] is 0.1
+        k = self.const
+        bits = []
+        for v in self.comps(self._in(ins, "PixelPosition"))[:2]:
+            v = self.math('FLOOR', v)
+            bits.append((self.math('FLOORED_MODULO', v, k(2.0)),
+                         self.math('FLOORED_MODULO', self.math('FLOOR', self.binop('MULTIPLY', v, k(0.5))), k(2.0))))
+        (xl, xh), (yl, yh) = bits
+
+        def cell(a, b):
+            s = self.binop('ADD', self.binop('MULTIPLY', a, k(3.0)), self.binop('MULTIPLY', b, k(2.0)))
+            return self.binop('SUBTRACT', s, self.binop('MULTIPLY', self.binop('MULTIPLY', a, b), k(4.0)))
+        m = self.binop('ADD', self.binop('MULTIPLY', cell(xl, yl), k(4.0)), cell(xh, yh))
+        return self.binop('MULTIPLY', self.binop('MAXIMUM', m, k(0.1)), k(0.125), label="bayer 4x4")
+
+    def custom_component_op(self, ins, p):
+        code, a = custom_code(p), self._in(ins, "a")
+        if a.w == 1:
+            return a
+        parts = self.comps(a)[:3 if "a.z" in code else 2] + ([self.alpha(a)] if "a.w" in code else [])
+        r = parts[0]
+        for v in parts[1:]:
+            r = self.binop('MAXIMUM' if "max" in code else 'MINIMUM', r, v)
+        return r
+
+    def custom_sphere_density(self, ins, p):
+        """Quilez's sphere density: 0 at the rim, 1 through the centre, cut where the scene hides the rest of the ball.
+        rd points to the camera, as UE's camera vector does."""
+        mul, add, sub = (lambda a, b, op=op: self.binop(op, a, b) for op in ('MULTIPLY', 'ADD', 'SUBTRACT'))
+        k, sr, rd = self.const, self._in(ins, "sr"), self.as3(self._in(ins, "rd"))
+        sd = self.vmath('SUBTRACT', self.as3(self._in(ins, "ro")), self.as3(self._in(ins, "sc")), out_w=3)
+        # in units of the radius: the same roots, without the large squares
+        sd = self.vmath('SCALE', sd, self.binop('DIVIDE', k(1.0), sr), out_w=3)
+        depth = self.binop('DIVIDE', self._in(ins, "depth", 1e8), sr)
+        b = self.vmath('DOT_PRODUCT', rd, sd)
+        c = sub(self.vmath('DOT_PRODUCT', sd, sd), k(1.0))
+        h = self.math('SQRT', self.binop('MAXIMUM', sub(mul(b, b), c), k(0.0)))
+        t1, t2 = sub(b, h), add(b, h)
+        valid = mul(sub(k(1.0), self.math('LESS_THAN', t2, k(0.0))), sub(k(1.0), self.math('GREATER_THAN', t1, depth)))
+        t1, t2 = mul(self.binop('MAXIMUM', t1, k(0.0)), k(-1.0)), mul(self.binop('MINIMUM', t2, depth), k(-1.0))
+        # c t + b t^2 + t^3 / 3
+        path = lambda t: mul(t, add(c, mul(t, add(b, mul(t, k(1.0 / 3.0))))))
+        return mul(mul(sub(path(t2), path(t1)), k(0.75)), valid)
+
+    def custom_schlick_phase(self, ins, p):
+        k = self._in(ins, "k")
+        inner = self.binop('ADD', self.const(1.0), self.binop('MULTIPLY', k, self._in(ins, "CosTheta")))
+        return self.binop('DIVIDE', self.binop('SUBTRACT', self.const(1.0), self.binop('MULTIPLY', k, k)),
+                          self.binop('MULTIPLY', self.const(4.0 * math.pi), self.binop('MULTIPLY', inner, inner)))
+
+    def custom_long_lat(self, ins, p):
+        x, y, z = self.comps(self.as3(self._in(ins, "InVector")))
+        u = self.math('ARCTAN2', x, self.binop('MULTIPLY', y, self.const(-1.0)))
+        return self.combine([self.binop('ADD', self.binop('MULTIPLY', u, self.const(0.5 / math.pi)), self.const(0.5)),
+                             self.binop('MULTIPLY', self.math('ARCCOSINE', z), self.const(1.0 / math.pi))])
+
+    def custom_log2(self, ins, p):
+        return self.math('LOGARITHM', self._in(ins, "X"), self.const(2.0))
+
+    def custom_sh_decode(self, ins, p):
+        sh = self._in(ins, "SH")
+        sx, sy, sz = self.comps(self.as3(sh))
+        x, y, z = self.comps(self.vmath('NORMALIZE', self.as3(self._in(ins, "Direction")), out_w=3))
+        term = lambda a, b, f: self.binop('MULTIPLY', self.binop('MULTIPLY', a, b), self.const(f))
+        total = self.binop('ADD', self.binop('MULTIPLY', sx, self.const(0.282095)), term(sy, z, 0.488603))
+        total = self.binop('ADD', self.binop('ADD', total, term(sz, y, 0.488603)), term(self.alpha(sh), x, -0.488603))
+        return self.saturate(total)
+
     def custom_one(self, ins, p):
         return self.const(1.0)
 
@@ -154,7 +223,7 @@ class CustomMixin(StudsMixin):
     def custom_dither5(self, ins, p):
         # Mod((uint)p.x + 2 * (uint)p.y, 5): pixel coordinates are positive,
         # so the casts are floors and Mod is floored
-        x, y = self.comps(self._in(ins, "p"))[:2]
+        x, y = self.comps(ins.get("Input") or self._in(ins, "p"))[:2]
         k = self.binop('ADD', self.math('FLOOR', x), self.binop('MULTIPLY', self.math('FLOOR', y), self.const(2.0)))
         return self.math('FLOORED_MODULO', k, self.const(5.0), label="dither 5")
 
