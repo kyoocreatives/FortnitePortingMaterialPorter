@@ -3,7 +3,8 @@ import time
 
 import bpy
 
-from ..material_porter import custom_fur, fur_select
+from ..material_porter import custom_fur, fur_select, smart_select
+from . import smart_select_op
 
 
 def _edit_toggle(context, fn):
@@ -319,6 +320,14 @@ class FurSelectSettings(bpy.types.PropertyGroup):
                                      description="The bone's child bones too (the head: hat, hair)")
     threshold: bpy.props.FloatProperty(name="Weight", default=0.5, min=0.0, max=1.0, update=_on_change,
                                        description="Least mean weight of a face's vertices")
+    smart_size: bpy.props.FloatProperty(name="Size", default=smart_select.SIZE, min=0.0001, max=5.0, soft_max=1.0,
+                                        precision=3, description="Larger or smaller parts (the wheel, while picking)")
+    smart_colour: bpy.props.FloatProperty(name="Colour", default=1.0, min=0.0, max=5.0, soft_max=3.0,
+                                          description="How much a change of colour separates parts")
+    smart_folds: bpy.props.FloatProperty(name="Folds", default=1.0, min=0.0, max=5.0, soft_max=3.0,
+                                         description="How much a fold in the surface separates parts")
+    smart_mirror: bpy.props.BoolProperty(name="Mirror X", default=False,
+                                         description="The part on the other side too (both cuffs)")
     live: bpy.props.BoolProperty(name="Live", default=True, description="Update the selection while editing these")
 
 
@@ -500,6 +509,14 @@ class FPMP_PT_ShellFurSelect(bpy.types.Panel):
         s = context.scene.fpmp_fur_select
         layout = self.layout
         layout.row(align=True).prop(s, "mode", expand=True, icon_only=True)
+        col = layout.column(align=True)
+        col.operator("fpmp.smart_select", icon='EYEDROPPER')
+        r = col.row(align=True)
+        r.prop(s, "smart_size")
+        r.prop(s, "smart_mirror", text="", icon='MOD_MIRROR')
+        r = col.row(align=True)
+        r.prop(s, "smart_colour")
+        r.prop(s, "smart_folds")
         layout.row(align=True).prop(s, "source", expand=True)
         col = layout.column(align=True)
         if s.source in ('TEXTURE', 'COLOUR'):
@@ -552,12 +569,14 @@ classes = (FPMP_OT_AddShellFur, FPMP_OT_ShellFurAssign, FPMP_OT_ShellFurUnassign
 def register():
     for c in classes:
         bpy.utils.register_class(c)
+    smart_select_op.register()
     bpy.types.Scene.fpmp_fur_select = bpy.props.PointerProperty(type=FurSelectSettings)
     bpy.types.Object.fpmp_fur_zone_name = bpy.props.StringProperty(
         name="Zone Name", description="The active fur zone's name", get=_zone_name_get, set=_zone_name_set)
 
 
 def unregister():
+    smart_select_op.unregister()
     del bpy.types.Object.fpmp_fur_zone_name
     del bpy.types.Scene.fpmp_fur_select
     for c in reversed(classes):
