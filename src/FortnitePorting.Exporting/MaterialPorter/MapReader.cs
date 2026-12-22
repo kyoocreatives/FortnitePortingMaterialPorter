@@ -746,7 +746,13 @@ public sealed class MapReader
     }
 
     /// <summary>Custom primitive data index of each texture data layer's tint (the materials' CPD_PackedHSV_1/_2/_3).</summary>
-    static readonly int[] TintIndex = [30, 31, 35];
+    static readonly int[] TintIndex = [30, 31, 35, 29];
+
+    static float Linear(byte b)
+    {
+        var x = b / 255f;
+        return x <= 0.04045f ? x / 12.92f : MathF.Pow((x + 0.055f) / 1.055f, 2.4f);
+    }
 
     /// <summary>
     /// A colour as the materials' packed HSV float: the bits of hue degrees (12) | saturation * 1023 (10) | value * 1023 (10),
@@ -754,8 +760,7 @@ public sealed class MapReader
     /// </summary>
     static float PackedHsv(FColor c)
     {
-        static float Lin(byte b) { var x = b / 255f; return x <= 0.04045f ? x / 12.92f : MathF.Pow((x + 0.055f) / 1.055f, 2.4f); }
-        float r = Lin(c.R), g = Lin(c.G), b = Lin(c.B);
+        float r = Linear(c.R), g = Linear(c.G), b = Linear(c.B);
         float max = MathF.Max(r, MathF.Max(g, b)), min = MathF.Min(r, MathF.Min(g, b)), range = max - min;
         var h = max == min ? 0f
               : max == r ? ((g - b) / range * 60f + 360f) % 360f
@@ -777,7 +782,8 @@ public sealed class MapReader
             foreach (var tag in x.Properties)
             {
                 if (tag.Name.Text != "TextureData") continue;
-                if (tag.Tag?.GenericValue is FPackageIndex i && !i.IsNull) layers.TryAdd(tag.ArrayIndex, i);
+                // a layer saved empty clears its parent class's (the blockout pieces' grid)
+                if (tag.Tag?.GenericValue is FPackageIndex i) layers.TryAdd(tag.ArrayIndex, i);
             }
         if (layers.Count == 0) return (null, null, null);
         var ps = new ParamSet();
@@ -786,6 +792,7 @@ public sealed class MapReader
         var names = new List<string>();
         foreach (var (index, idx) in layers)
         {
+            if (idx.IsNull) continue;
             UObject td;
             try { td = idx.Load(); }
             catch { continue; }
@@ -799,11 +806,50 @@ public sealed class MapReader
             material ??= PathOf(Ref(td, "OverrideMaterial"));
             // a tint left out reads as none: white (cooked data stores explicit black, never white)
             if (index < TintIndex.Length)
-                tints[TintIndex[index]] = PackedHsv(td.TryGetValue(out FColor tint, "TintColor") ? tint : new FColor(255, 255, 255, 255));
+                tints[TintIndex[index]] = PackedHsv(td.TryGetValue(out FColor tint, "TintColorA", "TintColor") ? tint : new FColor(255, 255, 255, 255));
+            LayerValues(td, $"L{index + 1} ", ps);
         }
         if (names.Count == 0) return (null, null, null);
         ps.Label = string.Join(", ", names);
         return (ps, material, tints.Count > 0 ? tints : null);
+    }
+
+    /// <summary>The rest of a texture data's look (M_4Layer's per layer parameters); what it leaves out stays the material's.</summary>
+    static void LayerValues(UObject td, string layer, ParamSet ps)
+    {
+        void Scalar(string field, string name)
+        {
+            if (td.TryGetValue(out float v, field)) ps.Scalars[layer + name] = v;
+        }
+        void Color(string field, string name)
+        {
+            if (td.TryGetValue(out FColor c, field)) ps.Vectors[layer + name] = [Linear(c.R), Linear(c.G), Linear(c.B), c.A / 255.0];
+        }
+        void Pair(string field, string name)
+        {
+            if (!td.TryGetValue(out FStructFallback v, field)) return;
+            foreach (var axis in new[] { "X", "Y" })
+                if (v.TryGetValue(out float x, axis)) ps.Scalars[$"{layer}{name} {axis}"] = x;
+        }
+        Pair("Tiling", "Tiling");
+        Pair("VariationTiling", "Variation Tile");
+        // the materials take this one where the primitive carries no tint
+        Color("TintColorA", "Tint Color A");
+        Color("TintColorB", "Tint Color B");
+        Color("OverlayTintColor", "Overlay Tint Color");
+        Scalar("TintMaskContrast", "Tint Mask Contrast");
+        Scalar("OverlayIntensity", "Overlay Intensity");
+        Scalar("OverlayMaskWeight", "Overlay Mask From Layers");
+        Scalar("VariationIntensity", "Variation Value");
+        Scalar("VariationColorShift", "Variation Color");
+        Scalar("SheenIntensity", "Sheen Intensity");
+        Scalar("SheenFlatMasking", "Sheen Flat Masking");
+        if (td.TryGetValue(out FName channel, "OverlayMaskChannel")
+            && Array.FindIndex(["Red", "Green", "Blue", "Alpha"], x => channel.Text.EndsWith(x, StringComparison.Ordinal)) is >= 0 and var at)
+            ps.Scalars[layer + "Overlay Mask Channel"] = at;
+        if (td.TryGetValue(out FStructFallback range, "VariationSpecularFromRoughness"))
+            foreach (var end in new[] { "Low", "High" })
+                if (range.TryGetValue(out float v, end)) ps.Scalars[$"{layer}Variation Specular From Roughness {end}"] = v;
     }
 
     /// <summary>The X/Y a static mesh covers placed by `world` (its bounds' corners), or null when it has none.</summary>
