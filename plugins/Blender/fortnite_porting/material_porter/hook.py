@@ -487,6 +487,11 @@ def build_exact(context, material_data, texture_data=None, override_parameters=N
         construction.prepare(entry)
         construction.tag(obj)
         entry["variant"] = _digest("%s builds" % entry.get("variant", ""))
+    # the blue shape behind them: World Position Offset pushes it away from the camera
+    from . import build_preview
+    if build_preview.is_preview(entry.get("master")):
+        entry["moves"] = True
+        entry["variant"] = _digest("%s moves" % entry.get("variant", ""))
     # import's subsurface values (fur its own); a cosmetic's materials get the controls even where the game doesn't scatter
     sss = subsurface(context, material_data)
     entry["cosmetic"] = cosmetic_material(context, material_data)

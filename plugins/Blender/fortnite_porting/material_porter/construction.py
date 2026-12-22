@@ -64,11 +64,17 @@ class FPMP_PT_Construction(bpy.types.Panel):
     def draw(self, context):
         self.layout.use_property_split = True
         self.layout.prop(context.active_object, '["%s"]' % BUILD, text="Built", slider=True)
+        from . import build_preview
+        build_preview.draw(self.layout, context.active_object)
 
 
 def register():
-    bpy.utils.register_class(FPMP_PT_Construction)
+    from . import build_preview
+    for cls in build_preview.CLASSES + (FPMP_PT_Construction,):
+        bpy.utils.register_class(cls)
 
 
 def unregister():
-    bpy.utils.unregister_class(FPMP_PT_Construction)
+    from . import build_preview
+    for cls in (FPMP_PT_Construction,) + build_preview.CLASSES:
+        bpy.utils.unregister_class(cls)
