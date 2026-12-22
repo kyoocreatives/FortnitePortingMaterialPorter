@@ -5,6 +5,8 @@ An unofficial fork of [FortnitePorting](https://github.com/h4lfheart/FortnitePor
 **Version numbers:** versions now read like `fpv-4.3.5/mpv-1.13.0`: the FortnitePorting version this fork is merged with, then the fork's own version. They replace `4.0.0-mp.N`.
 
 **This release**
+- Winterfest lodge: walls, beams, roof and porch have their colours again (they came out white), and some pieces no longer show a grey test grid. Other buildings that use the game's newer texture data get their tints too.
+- Map objects with several materials get each one on the right part when the level replaces them (the lodge's windows had their inner and outer glass swapped).
 - Winterfest lodge map: the fog is see-through again; it was drawn as large solid balls.
 - Fortnite 44.10: layered materials (several texture layers blended together) and some dithers are read correctly again.
 - LEGO houses and other whole builds (such as Galactic Lodge) export the finished build; they came out empty.
