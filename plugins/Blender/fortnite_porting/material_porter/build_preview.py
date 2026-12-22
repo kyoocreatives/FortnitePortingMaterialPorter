@@ -3,12 +3,9 @@
 The game draws it with a second mesh component (BuildingSMActor.BlueprintMeshComp) in MATERIAL, which pushes it 5 cm
 away from the camera, behind the planks already placed. Here a child object shares the piece's mesh. Its material
 reads its opacity from custom primitive data 6, as in UE, which a driver works out from the piece's Construction."""
-import json
-import types
-
 import bpy
 
-from . import bridge_import, build, hook
+from . import build, build_material, hook
 from .construction import BUILD, is_build
 
 MATERIAL = "/Game/Packages/PBW/Blueprint/PlayerBuiltWall_BluePrintShader.PlayerBuiltWall_BluePrintShader"
@@ -36,12 +33,11 @@ def outline_values(textures, vectors):
 
 def _material(piece, mat):
     """The blue material with the outlines of the piece's material `mat`, None when the app doesn't answer."""
-    preview = bool(mat.get(bridge_import.KEY_BRIDGE))
-    job = types.SimpleNamespace(options={bridge_import.OPTION: preview}, type=types.SimpleNamespace(name="MESH"))
+    job = build_material.job_like(mat)
     values = {}
     if path := mat.get(build.KEY_PATH):
         entry = hook._session(job)["app"].get("material", path)
-        overlay = json.loads(mat.get(hook.KEY_OVERLAY) or mat.get(bridge_import.KEY_PARAMS) or "{}")
+        overlay = build_material.overlay(mat)
         values = outline_values(*(dict(entry.get(k) or {}, **(overlay.get(k) or {})) for k in ("textures", "vectors")))
     return hook.build_exact(job, {"Path": MATERIAL, "Name": MASTER, "BaseMaterialPath": MATERIAL, "MPValues": values})
 

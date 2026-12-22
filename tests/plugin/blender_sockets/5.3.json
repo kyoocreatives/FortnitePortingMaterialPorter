@@ -1,5 +1,5 @@
 {
-"blender": "5.3.0",
+"blender": "5.3.1",
 "nodes": {
 "FunctionNodeAlignRotationToVector": {
 "in": [
@@ -615,6 +615,15 @@
 ]
 ]
 },
+"GeometryNodeInputMaterialIndex": {
+"in": [],
+"out": [
+[
+"Material Index",
+"Material Index"
+]
+]
+},
 "GeometryNodeInputMeshEdgeVertices": {
 "in": [],
 "out": [
@@ -991,6 +1000,28 @@
 ]
 ]
 },
+"GeometryNodeRemoveAttribute": {
+"in": [
+[
+"Geometry",
+"Geometry"
+],
+[
+"Pattern Mode",
+"Pattern Mode"
+],
+[
+"Name",
+"Name"
+]
+],
+"out": [
+[
+"Geometry",
+"Geometry"
+]
+]
+},
 "GeometryNodeSampleIndex": {
 "in": [
 [
@@ -1178,6 +1209,28 @@
 ]
 ]
 },
+"GeometryNodeSetMaterialIndex": {
+"in": [
+[
+"Geometry",
+"Geometry"
+],
+[
+"Selection",
+"Selection"
+],
+[
+"Material Index",
+"Material Index"
+]
+],
+"out": [
+[
+"Geometry",
+"Geometry"
+]
+]
+},
 "GeometryNodeSetMeshNormal": {
 "in": [
 [
@@ -1292,6 +1345,24 @@
 [
 "Geometry",
 "Geometry"
+]
+]
+},
+"GeometryNodeSubdivideMesh": {
+"in": [
+[
+"Mesh",
+"Mesh"
+],
+[
+"Level",
+"Level"
+]
+],
+"out": [
+[
+"Mesh",
+"Mesh"
 ]
 ]
 },
@@ -1763,6 +1834,36 @@
 [
 "BSDF",
 "BSDF"
+]
+]
+},
+"ShaderNodeBump": {
+"in": [
+[
+"Strength",
+"Strength"
+],
+[
+"Distance",
+"Distance"
+],
+[
+"Filter Width",
+"Filter Width"
+],
+[
+"Height",
+"Height"
+],
+[
+"Normal",
+"Normal"
+]
+],
+"out": [
+[
+"Normal",
+"Normal"
 ]
 ]
 },
@@ -2768,12 +2869,12 @@
 "ShaderNodeVectorTransform": {
 "in": [
 [
-"LightIndex",
-"LightIndex"
-],
-[
 "Vector",
 "Vector"
+],
+[
+"LightIndex",
+"LightIndex"
 ]
 ],
 "out": [

@@ -76,5 +76,61 @@ wall[C.BUILD], wall[P.OPACITY] = 100.0, 100.0
 check("gone once built", opacity() == 0.0)
 P.remove(wall)
 check("removed", P.of(wall) is None and P.OPACITY not in wall)
+
+# the materials the game builds with (material_porter/build_material.py), built by the app
+M = importlib.import_module(package + ".material_porter.build_material")
+wood_dir, brick_dir = "/Game/Packages/PBW/Wood/Materials/", "/Game/Packages/PBW/Brick/Materials/"
+
+
+def swapped(path, mesh_name):
+    found = M.building(path, mesh_name)
+    return found and found[0].rsplit(".", 1)[-1]
+
+
+check("a wall's", M.building(wood_dir + "Wood_lvl1_Static.Wood_lvl1_Static", "PBW_W1_Solid_LOD0") == (wood_dir + "Wood_lvl1_Wall.Wood_lvl1_Wall", {}))
+check("a floor's, a roof's, a stair's", {swapped(brick_dir + "Brick_lvl2_Static_INST.X", "PBW_B2_" + n) for n in ("Floor", "RoofC", "StairW", "BalconyO")} == {"Brick_lv2_Floor_INST"})
+check("a gable is a wall", {swapped(brick_dir + "Brick_lvl2_Static_INST.X", "PBW_B2_" + n) for n in ("RoofWall", "Roofwall")} == {"Brick_lvl2_Wall"})
+check("a door leaf keeps its own, switched on", M.building(wood_dir + "Wood_lvl1_Door_Static.Wood_lvl1_Door_Static", "PBW_W1_Door")[1]["Builder Material"])
+check("one that builds already is left alone", M.building(wood_dir + "Wood_lvl1_Wall.Wood_lvl1_Wall", "PBW_W1_Solid") is None and M.building(None, "x") is None)
+mesh.name = "PBW_W1_WindowC_LOD0"
+wood["mp_path"] = wood_dir + "Wood_lvl1_Static.Wood_lvl1_Static"
+flying = bpy.data.materials.new("flying")
+flying["mp_path"] = wood_dir + "Wood_lvl1_Wall.Wood_lvl1_Wall"
+M.hook.build_exact = lambda job, data, **kw: flying if data["Path"] == flying["mp_path"] else None
+check("a finished piece is told", M.finished(wall))
+check("swapped on this piece alone", M.swap(wall) and wall.material_slots[0].material is flying and mesh.materials[0] is wood)
+check("then it can build", not M.finished(wall))
+
+# the edit grid (material_porter/edit_grid.py), its pictures left to the app
+G = importlib.import_module(package + ".material_porter.edit_grid")
+slots = [bpy.data.materials.new(n) for n in ("tile", "removed", "arrow")]
+G._materials = lambda: slots
+
+
+def faces(grid):
+    """{material slot: slabs} as evaluated."""
+    bpy.context.view_layer.update()
+    out = {}
+    for p in grid.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.polygons:
+        out[p.material_index] = out.get(p.material_index, 0) + 1
+    return {k: v / 6 for k, v in out.items()}
+
+
+grid = G.add(wall)
+check("a window's grid opens on its hole", G.removed(grid) == (4,) and faces(grid) == {0: 8, 1: 1})
+check("one grid per piece", G.add(wall) is grid)
+G.set_removed(grid, (0, 4))
+G.flip(grid)
+check("flipped, the same tiles stay removed", G.removed(grid) == (2, 4) and faces(grid) == {0: 7, 1: 2})
+owner, prop = G.switches(grid)[0]
+G._set(owner, prop, True)
+check("a tile's switch", G.removed(grid) == (0, 2, 4))
+stair = bpy.data.objects.new("stair", bpy.data.meshes.new("PBW_W1_StairR_LOD0"))
+bpy.context.scene.collection.objects.link(stair)
+grid = G.add(stair)
+check("stairs: corners and the arrows between them", faces(grid) == {0: 4, 2: 3})
+G.set_removed(grid, (3,))
+check("an arrow goes with its corner", faces(grid) == {0: 3, 1: 1, 2: 2})
+check("a pillar has none", G.shape(bpy.data.objects.new("p", bpy.data.meshes.new("PBW_W1_Pillar"))) is None)
 print("[construction_check] %d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)

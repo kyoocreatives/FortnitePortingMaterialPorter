@@ -62,19 +62,27 @@ class FPMP_PT_Construction(bpy.types.Panel):
         return context.active_object is not None and BUILD in context.active_object
 
     def draw(self, context):
-        self.layout.use_property_split = True
-        self.layout.prop(context.active_object, '["%s"]' % BUILD, text="Built", slider=True)
-        from . import build_preview
-        build_preview.draw(self.layout, context.active_object)
+        from . import build_material, build_preview, edit_grid_ui
+        layout, piece = self.layout, context.active_object
+        layout.use_property_split = True
+        if build_material.finished(piece):      # its material can't build: no slider that does nothing
+            layout.operator(build_material.FPMP_OT_EnableConstruction.bl_idname, icon='MOD_BUILD')
+        else:
+            layout.prop(piece, '["%s"]' % BUILD, text="Built", slider=True)
+            build_preview.draw(layout, piece)
+        edit_grid_ui.draw(layout, piece)
+
+
+def _classes():
+    from . import build_material, build_preview, edit_grid_ui
+    return build_material.CLASSES + build_preview.CLASSES + edit_grid_ui.CLASSES + (FPMP_PT_Construction,)
 
 
 def register():
-    from . import build_preview
-    for cls in build_preview.CLASSES + (FPMP_PT_Construction,):
+    for cls in _classes():
         bpy.utils.register_class(cls)
 
 
 def unregister():
-    from . import build_preview
-    for cls in (FPMP_PT_Construction,) + build_preview.CLASSES:
+    for cls in reversed(_classes()):
         bpy.utils.unregister_class(cls)
