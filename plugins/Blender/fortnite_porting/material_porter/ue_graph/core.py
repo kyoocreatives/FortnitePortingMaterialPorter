@@ -309,6 +309,16 @@ CUSTOM_SNIPPETS = {
 # Same, keyed by the first 8 hex digits of the collapsed code's SHA-1 (the
 # census's "HLSL:<hash>" names), for long or generic code
 CUSTOM_HASHES = {
+    "7de3114d": "custom_dither5",           # the same, its input named Input (MF_4Layer_WorldSpaceUVs_Masks)
+    "de16fe5c": "custom_bayer4",            # a 4x4 Bayer dither, 0-2 (MF_4Layer_WorldSpaceUVs_Masks)
+    "11151ea4": "custom_component_op",      # VectorComponentOps: the least or greatest of a vector's components
+    "95fc707f": "custom_component_op", "7ae54805": "custom_component_op", "ba018c1c": "custom_component_op",
+    "bd400dea": "custom_component_op", "10ef9d2f": "custom_component_op",
+    "26d7109a": "custom_sphere_density",    # fog ball: the view ray's path through a sphere (M_SphericalDensity_Sphere*)
+    "0cd75cf9": "custom_schlick_phase",     # (1 - k k) / (4 PI (1 + k CosTheta)^2)
+    "2b7ff9c7": "custom_long_lat",          # LongLatToUV (engine)
+    "31595e7d": "custom_log2",              # log2(X)
+    "09f3f7fd": "custom_sh_decode",         # a 2-band SH light in a direction (Slurp, Apollo trees)
     "1be3a427": "custom_ggx_d",             # GGXSpecular (engine): GGX's distribution term for a light
     "58c98080": "custom_dither5",           # Mod((uint)p.x + 2 * (uint)p.y, 5)  DitherTemporalAA
     "accf1f15": "custom_primitive_index",   # GetPrimitiveData(Parameters).PersistentPrimitiveIndex
@@ -451,7 +461,12 @@ def custom_code(p):
 def custom_handler(p):
     """The Translator method that rebuilds a Custom node's HLSL, or None."""
     code = custom_code(p)
-    return CUSTOM_SNIPPETS.get(code) or CUSTOM_HASHES.get(hashlib.sha1(code.encode("utf-8")).hexdigest()[:8])
+    # 44.10 writes View.X where earlier builds had View_X
+    for known in (code, re.sub(r"\bView\.(?=\w)", "View_", code)):
+        handler = CUSTOM_SNIPPETS.get(known) or CUSTOM_HASHES.get(hashlib.sha1(known.encode("utf-8")).hexdigest()[:8])
+        if handler:
+            return handler
+    return None
 
 
 # Pins the translator never reads: texture derivatives and mips, and the
