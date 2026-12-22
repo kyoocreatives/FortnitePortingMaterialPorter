@@ -481,6 +481,15 @@ public partial class ExportContext
     partial void UefnStaticMesh<T>(UStaticMesh mesh, ref T? export) where T : ExportMesh, new();
     partial void UefnSkeletalMesh<T>(USkeletalMesh mesh, ref T? export) where T : ExportMesh, new();
 
+    /// <summary>
+    /// The slots a component's material `index` covers: a component overrides by the mesh's material index, the exported
+    /// meshes have a slot per section, and the sections may come in another order (a window's two sides) or share a material.
+    /// </summary>
+    private static IEnumerable<int> SectionSlots(ExportMesh mesh, int index) =>
+        mesh.SectionMaterials.Count == 0
+            ? [index]
+            : Enumerable.Range(0, mesh.SectionMaterials.Count).Where(slot => mesh.SectionMaterials[slot] == index);
+
     /// <summary>One placement as FP's mesh record: the mesh (exported once), its transform and slot materials.</summary>
     private ExportMesh? Placement(MapMesh m)
     {
@@ -519,14 +528,15 @@ public partial class ExportContext
         SetMaterialPorterTransform(export, m.World);
 
         // each slot: the component's override, else the mesh's own, with dynamic instance values and building texture data on top
-        var slots = template.Materials.Select(x => x.Slot).Concat(m.Overrides.Keys).Distinct();
+        var slots = template.Materials.Select(x => x.Slot).Concat(m.Overrides.Keys.SelectMany(i => SectionSlots(template, i))).Distinct();
         foreach (var slot in slots)
         {
             ExportMaterial? material = null;
-            if (m.Overrides.TryGetValue(slot, out var path) && LoadMaterialPorterObject(path) is UMaterialInterface mi)
+            var index = slot < template.SectionMaterials.Count ? template.SectionMaterials[slot] : slot;
+            if (m.Overrides.TryGetValue(index, out var path) && LoadMaterialPorterObject(path) is UMaterialInterface mi)
                 material = Material(mi, slot);
             var values = new ParamSet();
-            if (m.Params.TryGetValue(slot, out var mine)) values.MergeFrom(mine);
+            if (m.Params.TryGetValue(index, out var mine)) values.MergeFrom(mine);
             if (m.AllSlots is { } skin) values.MergeFrom(skin);
             var hasValues = values.Scalars.Count + values.Vectors.Count + values.Textures.Count > 0;
             if (material is null && !hasValues) continue;

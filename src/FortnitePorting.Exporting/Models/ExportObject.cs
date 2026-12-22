@@ -22,6 +22,7 @@ public record ExportMesh : ExportObject
 
     public readonly List<ExportMaterial> Materials = [];
     public readonly List<ExportMaterial> OverrideMaterials = [];
+    [JsonIgnore] public readonly List<int> SectionMaterials = [];     // MP: the mesh's material index of each section (a slot here)
     public readonly List<ExportTextureData> TextureData = [];
     public readonly List<ExportMesh> Children = [];
     public readonly List<ExportTransform> Instances = [];
