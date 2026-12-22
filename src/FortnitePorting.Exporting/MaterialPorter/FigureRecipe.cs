@@ -91,19 +91,31 @@ public sealed class FigureRecipe
         var desc = JObject.Parse(JsonConvert.SerializeObject(coi, Ser))["Properties"]?["Descriptor"];
         if (desc is null) return null;
         var recipe = new FigureRecipe { Instance = instancePath, CustomizableObject = ObjectPath(desc["CustomizableObject"]) ?? "" };
-        foreach (var x in desc["IntParameters"] ?? new JArray())
-            if ((string?)x["ParameterName"] is { } n && (string?)x["ParameterValueName"] is { } v) recipe.Ints[n] = v;
-        foreach (var x in desc["FloatParameters"] ?? new JArray())
-            if ((string?)x["ParameterName"] is { } n && x["ParameterValue"] is { Type: JTokenType.Float or JTokenType.Integer } v) recipe.Floats[n] = (double)v;
+        foreach (var (n, value) in Values(desc, "Int", "ParameterValueName"))
+            if ((string?)value is { } v) recipe.Ints[n] = v;
+        foreach (var (n, value) in Values(desc, "Float"))
+            if (value is { Type: JTokenType.Float or JTokenType.Integer }) recipe.Floats[n] = (double)value;
         void Objects(string key, Dictionary<string, string> into)
         {
-            foreach (var x in desc[key] ?? new JArray())
-                if ((string?)x["ParameterName"] is { } n && ObjectPath(x["ParameterValue"]) is { } p) into[n] = p;
+            foreach (var (n, value) in Values(desc, key))
+                if (ObjectPath(value) is { } p) into[n] = p;
         }
-        Objects("TextureParameters", recipe.Textures);
-        Objects("SkeletalMeshParameters", recipe.Meshes);
-        Objects("MaterialParameters", recipe.Materials);
+        Objects("Texture", recipe.Textures);
+        Objects("SkeletalMesh", recipe.Meshes);
+        Objects("Material", recipe.Materials);
         return recipe;
+    }
+
+    /// <summary>
+    /// An instance's values of one kind by parameter name: a map ("IntParameterValues": name -> {Value, Id}) since Fortnite 44.10, a
+    /// list ("IntParameters") before.
+    /// </summary>
+    static IEnumerable<(string Name, JToken? Value)> Values(JToken desc, string kind, string listField = "ParameterValue")
+    {
+        foreach (var x in desc[kind + "ParameterValues"] ?? new JArray())
+            if ((string?)x["Key"] is { } n) yield return (n, (x["Value"] as JObject)?["Value"]);
+        foreach (var x in desc[kind + "Parameters"] ?? new JArray())
+            if ((string?)x["ParameterName"] is { } n) yield return (n, x[listField]);
     }
 
     /// <summary>A serialized object reference ({ObjectName: "Class'Name'", ObjectPath: "/Pkg/Name.0"}) as "/Pkg/Name.Name".</summary>
@@ -373,7 +385,7 @@ public sealed class FigureRecipe
         var props = schema is null ? null : await PropertiesAsync(provider, schema);
         var maps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var data in props?["AdditionalData"] ?? new JArray())
-        foreach (var kv in data["DataAssetMap"] ?? new JArray())
+        foreach (var kv in (data as JObject)?["DataAssetMap"] ?? new JArray()) // (an entry can be null)
             if ((string?)kv["Key"] is { } key && ObjectPath(kv["Value"]) is { } path) maps[key] = path;
         if (!maps.TryGetValue("CharacterAcc", out var accPath) || await PropertiesAsync(provider, accPath) is not { } acc) return accents;
         var registrations = (acc["Character Accent Registration"] as JArray)?.Select(x => (string?)x ?? "None").ToList() ?? [];
