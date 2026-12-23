@@ -205,7 +205,7 @@ def same_rot(a, b, tol=1e-2):
 rig = mannequin("solve")
 official_rig.create(rig)
 pb = rig.pose.bones
-check("constraints named OR", all(c.name.startswith(official_rig.PREFIX) for b in pb for c in b.constraints), True)
+check("constraints named OR, limb twists TW", all(c.name.startswith((official_rig.PREFIX, "TW ")) for b in pb for c in b.constraints), True)
 # FK
 official_rig.set_switch(rig, "arm_l_fk_ik_switch", ik=False)
 pb["upperarm_l_fk_ctrl"].rotation_mode = 'XYZ'
