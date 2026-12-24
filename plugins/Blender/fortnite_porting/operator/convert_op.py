@@ -570,6 +570,8 @@ def register():
     menus.register()
     from . import elim_op
     elim_op.register()              # the elimination effect on a character
+    from ..material_porter import cel_lights
+    cel_lights.register()
     from ..material_porter import construction
     construction.register()         # a building piece's Construction panel
     landscape_paint.register()
@@ -597,6 +599,8 @@ def unregister():
     menus.unregister()
     from . import elim_op
     elim_op.unregister()
+    from ..material_porter import cel_lights
+    cel_lights.unregister()
     from ..material_porter import construction
     construction.unregister()
     del bpy.types.Scene.fpmp_animated_materials

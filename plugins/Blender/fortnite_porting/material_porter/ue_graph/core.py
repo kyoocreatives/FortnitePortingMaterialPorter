@@ -596,6 +596,7 @@ VERTEX_POSITION, VERTEX_NORMAL = "Vertex Position", "Vertex Normal"     # and, i
 VERTEX_PASS = "Vertex pass"        # the frame of what the vertex shader works out (Translator.vertex_pass)
 PIXEL_NORMAL = "PixelNormalWS"     # a function group's PixelNormalWS input (env.group_input fills it)
 NORMAL_PASS = "Normal pass"        # the frame the Normal's own pass is made in (Translator.normal_pass)
+CEL_FUNCTIONS = ("MF_CINE_AnimeLightingFeatures", "MF_CINE_FinalColorBlend")     # what cel_lights.lit adds the lamps to
 SCENE_PASS = "Scene behind"        # the frame of Emissive with SceneColor 1 (Translator.emissive_per_scene)
 
 

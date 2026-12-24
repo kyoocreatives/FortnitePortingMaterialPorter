@@ -2,6 +2,7 @@
 
 from .core import (
     Attrs,
+    CEL_FUNCTIONS,
     FunctionTree,
     TexRef,
     Val,
@@ -41,6 +42,19 @@ class FunctionsMixin:
         return fo
 
     def call(self, g, x, out, scope):
+        value = self.function_value(g, x, out, scope)
+        name = (x["Properties"].get("MaterialFunction") or {}).get("ObjectName", "").split("'")[1]
+        found = self.function_graph(x) if name in CEL_FUNCTIONS else None
+        if found is None:
+            return value
+        from .. import cel_lights
+        p = x["Properties"]
+        inputs = {fi.get("ExpressionInputId"): LazyInput(g, fi.get("Input"), scope, self.section)
+                  for fi in p.get("FunctionInputs", [])}
+        output = self.function_output(found[1], p.get("FunctionOutputs", []), out) or {}
+        return cel_lights.lit(self, name, found[1], inputs, output, value)
+
+    def function_value(self, g, x, out, scope):
         p = x["Properties"]
         fname = (p.get("MaterialFunction") or {}).get("ObjectName", "").split("'")[1]
         outs = p.get("FunctionOutputs", [])
