@@ -70,6 +70,8 @@ public partial class AssetInfo : Base.BaseAssetInfo
         if (Asset.CreationData.ExportType is EExportType.Car) AddCarStyles();
         // MP: a LEGO figure's expression (the face rig's poses)
         if (Asset.CreationData.ExportType is EExportType.LegoOutfit) AddFigureFaceStyles();
+        // MP: an outfit Mutable builds (Alias, Caper): its colours, headgear and sprays
+        AddMutableStyles();
         // MP: a weapon's mods by slot, and the wrap over a weapon or a vehicle
         AddWeaponStyles();
 

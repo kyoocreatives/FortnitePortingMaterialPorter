@@ -96,7 +96,33 @@ public class FProgram
     /** Game Dependent Data */
     public object? CustomData;
 
+    // Fortnite 44.10 changed the layout without a version change (43.00 is UE 6.0 too): a byte more per mesh surface, no
+    // ranges (each parameter's and the program's). Its layout is tried first, 43.00's if that fails.
     public FProgram(FMutableArchive Ar)
+    {
+        if (Ar.Game < GAME_UE6_0)
+        {
+            Read(Ar);
+            return;
+        }
+
+        var start = Ar.Position;
+        try
+        {
+            Ar.NoRanges = true;
+            Read(Ar);
+            NoRanges = true;
+        }
+        catch (Exception e) when (e is ParserException or NotSupportedException or IOException or OverflowException or ArgumentException or OutOfMemoryException)
+        {
+            Ar.NoRanges = false;
+            Ar.ForgetPointers();
+            Ar.Position = start;
+            Read(Ar);
+        }
+    }
+
+    private void Read(FMutableArchive Ar)
     {
         if (Ar.Game is GAME_LordsoftheFallen) Ar.Position += 20;
 
@@ -183,7 +209,8 @@ public class FProgram
         ConstantSkeletons = Ar.ReadPtrArray(() => new FSkeleton(Ar));
         if (Ar.Game < GAME_UE5_7) ConstantPhysicsBodies = Ar.ReadPtrArray(() => new FPhysicsBody(Ar));
         if (Ar.Game >= GAME_UE6_0) ConstantKeyTables = Ar.ReadArray(() => new FKeyTable(Ar));
-        ReadParameters(Ar);
+        Parameters = Ar.ReadArray(() => new FParameterDesc(Ar));
+        Ranges = Ar.NoRanges ? [] : Ar.ReadArray(() => new FRangeDesc(Ar));
         ParameterLists = Ar.ReadArray(Ar.ReadArray<ushort>);
         if (Ar.Game >= GAME_UE5_8) RelevantParameterList = Ar.ReadMap(Ar.Read<uint>, Ar.Read<int>);
         // UE 6.0: a second address-to-index map like RelevantParameterList (role unknown)
@@ -194,31 +221,6 @@ public class FProgram
             ConstantNames = Ar.ReadMap(Ar.Read<uint>, Ar.ReadFName);
             ConstantSockets = Ar.ReadMap(Ar.Read<uint>, () => new FMeshSocket(Ar));
         }
-    }
-
-    // Fortnite 44.10 dropped the ranges (each parameter's and the program's) without a version change: 43.00 is UE 6.0 too
-    private void ReadParameters(FMutableArchive Ar)
-    {
-        var start = Ar.Position;
-        if (Ar.Game >= GAME_UE6_0)
-        {
-            try
-            {
-                Ar.NoRanges = true;
-                Parameters = Ar.ReadArray(() => new FParameterDesc(Ar));
-                Ranges = [];
-                NoRanges = true;
-                return;
-            }
-            catch (Exception e) when (e is ParserException or NotSupportedException or IOException)
-            {
-                Ar.NoRanges = false;
-                Ar.Position = start;
-            }
-        }
-
-        Parameters = Ar.ReadArray(() => new FParameterDesc(Ar));
-        Ranges = Ar.ReadArray(() => new FRangeDesc(Ar));
     }
 }
 

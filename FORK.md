@@ -32,6 +32,8 @@ Maps
 
 Assets
 - **Weapons as the game draws them**, with wraps and weapon mods on the asset's page.
+- **Outfits built by Mutable** (Alias, Caper): colours, headgear and a spray for each slot, any of the game's, picked on
+  the asset's page. The headgear mesh and the spray maps are made at export (`MutableOutfit.cs`, `MutableImages.cs`).
 - **Rigs**: creature, LEGO figure, sidekick and vehicle rigs (with the Tasty rig setting). Fortnite's official rig,
   with optional extra hand controls and a held prop the fingers grip (Blender > Armature > Extra Hand Controls;
   not part of Epic's rig).

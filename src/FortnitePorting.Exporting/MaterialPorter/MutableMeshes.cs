@@ -2,6 +2,7 @@
 using global::CUE4Parse.FileProvider;
 using global::CUE4Parse.UE4.Assets.Exports.CustomizableObject;
 using global::CUE4Parse.UE4.Assets.Exports.CustomizableObject.Mutable;
+using global::CUE4Parse.UE4.Assets.Exports.CustomizableObject.Mutable.Images;
 using global::CUE4Parse.UE4.Assets.Exports.CustomizableObject.Mutable.Mesh;
 using global::CUE4Parse.UE4.Assets.Exports.CustomizableObject.Mutable.Mesh.Buffers;
 using System.Runtime.InteropServices;
@@ -64,14 +65,24 @@ public sealed class MutableMeshes
     }
 
     /// <summary>A streamed mesh ROM, read from its block of the model's bulk data.</summary>
-    public FMesh? Rom(uint id)
+    public FMesh? Rom(uint id) => RomReader(id) is { } reader ? new FMesh(reader) : null;
+
+    /// <summary>A constant image's largest mip, as stored; null if it can't be read.</summary>
+    public FImage? Image(int constant)
+    {
+        var index = Program.ConstantImageLODIndices[Program.ConstantImages[constant].FirstIndex];
+        if (!index.Streamable) return Program.ConstantImageLODsPermanent[index.Index];
+        return RomReader(index.Index) is { } reader ? new FImage(reader) : null;
+    }
+
+    FMutableArchive? RomReader(uint id)
     {
         if (Streaming?.ModelStreamables is null || !Streaming.ModelStreamables.TryGetValue(id, out var block)) return null;
         if (!files.TryGetValue(block.FileId, out var file))
             files[block.FileId] = file = OpenFile(block.FileId);
         if (file is null) return null;
         file.Position = (long)block.Offset;
-        return new FMesh(new FMutableArchive(file) { NoRanges = Program.NoRanges });
+        return new FMutableArchive(file) { NoRanges = Program.NoRanges };
     }
 
     /// <summary>

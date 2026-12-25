@@ -74,45 +74,50 @@ public partial class AssetInfo
         });
     }
 
-    // every wrap (name, item path, icon path), read once; icons kept as small tiles
-    private static readonly System.Threading.SemaphoreSlim WrapLock = new(1, 1);
-    private static List<(string Name, string Path, string? Icon)>? _wraps;
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Avalonia.Media.Imaging.WriteableBitmap?> WrapIcons = new();
+    private static readonly ItemList WrapItems = new("AthenaItemWrapDefinition", wrap => !wrap.GetOrDefault<FSoftObjectPath>("ItemWrapMaterial").AssetPathName.IsNone);
 
-    private static async Task<List<(string Name, string Path, string? Icon)>> WrapsAsync()
+    // every item of a class (name, item path, icon path), by name, read once
+    private sealed class ItemList(string assetClass, Func<UObject, bool> keep)
     {
-        await WrapLock.WaitAsync();
-        try
+        private readonly System.Threading.SemaphoreSlim _lock = new(1, 1);
+        private List<(string Name, string Path, string? Icon)>? _items;
+
+        public async Task<List<(string Name, string Path, string? Icon)>> Get()
         {
-            if (_wraps is not null) return _wraps;
-            var provider = AppServices.UEParse.Provider!;
-            var wraps = new List<(string Name, string Path, string? Icon)>();
-            foreach (var data in AppServices.UEParse.AssetRegistry.Where(a => a.AssetClass.Text == "AthenaItemWrapDefinition").ToList())
+            await _lock.WaitAsync();
+            try
             {
-                try
+                if (_items is not null) return _items;
+                var provider = AppServices.UEParse.Provider!;
+                var items = new List<(string Name, string Path, string? Icon)>();
+                foreach (var data in AppServices.UEParse.AssetRegistry.Where(a => a.AssetClass.Text == assetClass).ToList())
                 {
-                    if (!provider.TryLoadPackageObject(data.ObjectPath, out var wrap)
-                        || wrap.GetOrDefault<FSoftObjectPath>("ItemWrapMaterial").AssetPathName.IsNone) continue;
-                    // an unreleased wrap is named "TBD": use its asset's name
-                    var name = wrap.GetAnyOrDefault<FText?>("DisplayName", "ItemName")?.Text;
-                    if (string.IsNullOrWhiteSpace(name) || name == "TBD") name = wrap.Name;
-                    wraps.Add((name, wrap.GetPathName(), Loading.AssetLoader.GetLowResIconPath(wrap)));
+                    try
+                    {
+                        if (!provider.TryLoadPackageObject(data.ObjectPath, out var item) || !keep(item)) continue;
+                        // an unreleased item is named "TBD": use its asset's name
+                        var name = item.GetAnyOrDefault<FText?>("DisplayName", "ItemName")?.Text;
+                        if (string.IsNullOrWhiteSpace(name) || name == "TBD") name = item.Name;
+                        items.Add((name, item.GetPathName(), Loading.AssetLoader.GetLowResIconPath(item)));
+                    }
+                    catch (Exception e) { Exporting.MaterialPorter.Failures.Note(assetClass, data.AssetName.Text, e); }
                 }
-                catch (Exception e) { Exporting.MaterialPorter.Failures.Note("wraps", data.AssetName.Text, e); }
+                return _items = items.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
             }
-            return _wraps = wraps.OrderBy(w => w.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        }
-        finally
-        {
-            WrapLock.Release();
+            finally
+            {
+                _lock.Release();
+            }
         }
     }
 
-    // An icon as a small tile (a list of 1,200 wraps keeps them all).
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Avalonia.Media.Imaging.WriteableBitmap?> Tiles = new();
+
+    // An icon as a small tile (a list of 1,200 wraps or sprays keeps them all).
     private static Avalonia.Media.Imaging.WriteableBitmap? Tile(string? iconPath)
     {
         if (iconPath is null) return null;
-        return WrapIcons.GetOrAdd(iconPath, path =>
+        return Tiles.GetOrAdd(iconPath, path =>
         {
             try
             {
@@ -122,7 +127,7 @@ public partial class AssetInfo
                 using var small = full.Resize(new SKImageInfo(96, 96), SKFilterQuality.Medium);
                 return small?.ToWriteableBitmap();
             }
-            catch (Exception e) { Exporting.MaterialPorter.Failures.Note("wrap tiles", iconPath ?? "", e); return null; }
+            catch (Exception e) { Exporting.MaterialPorter.Failures.Note("tiles", iconPath ?? "", e); return null; }
         });
     }
 
@@ -253,7 +258,7 @@ public partial class AssetInfo
 
                 // the wrap: on what takes one (a material with the customization mask)
                 if (!Wraps.Supports(provider, item, Asset.CreationData.ExportType)) return;
-                var wraps = await WrapsAsync();
+                var wraps = await WrapItems.Get();
                 var wrapDatas = new List<WrapStyleData> { new("Default", null) };
                 // an exotic wears a wrap of its own: "None" takes it off
                 if (!item.GetOrDefault<FSoftObjectPath>("IntrinsicOverrideWrap").AssetPathName.IsNone)

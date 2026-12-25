@@ -131,6 +131,8 @@ public partial class MeshExport : BaseExport
                     montage ??= part.GetOrDefault<UAnimMontage?>("FrontendAnimMontageIdleOverride");
                 }
 
+                Context.MutableOutfit(asset, Meshes, MutablePicks);     // MP
+
                 if (Meshes.FirstOrDefault(mesh => mesh is ExportPart { Type: EFortCustomPartType.Body }) is ExportPart bodyPart)
                 {
                     montage ??= bodyPart.GenderPermitted switch

@@ -43,6 +43,9 @@ public class FMutableArchive : FArchive
         return null;
     }
 
+    /// <summary>Drops the shared objects read so far (a program read again in another layout).</summary>
+    public void ForgetPointers() => _ptrs.Clear();
+
     public T?[] ReadPtrArray<T>(Func<T> getter) where T : class => ReadArray(() => ReadPtr(getter));
 
     public override bool CanSeek => _baseArchive.CanSeek;

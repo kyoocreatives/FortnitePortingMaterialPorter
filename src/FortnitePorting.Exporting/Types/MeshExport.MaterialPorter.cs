@@ -35,6 +35,7 @@ public partial class MeshExport
 
     [Newtonsoft.Json.JsonIgnore] public Dictionary<int, int> CarPicks = [];
     [Newtonsoft.Json.JsonIgnore] public Dictionary<string, int> FacePicks = [];
+    [Newtonsoft.Json.JsonIgnore] public List<MaterialPorter.ExportMutableStyle> MutablePicks = [];
 
     // private overlay exports, imported by FortnitePorting.Exporting.csproj when present
 
@@ -51,11 +52,12 @@ public partial class MeshExport
             .GroupBy(s => s.Slot).ToDictionary(g => g.Key, g => g.Last().Path!);
     }
 
-    // car channel picks, LEGO figure expression, and picked styles' effect changes (needed before part effects are exported)
+    // car channel picks, LEGO figure expression, a Mutable outfit's styles, and picked styles' effect changes (needed before part effects are exported)
     private void ReadStylePicks(ExportStyleBase[] styles)
     {
         CarPicks = styles.OfType<MaterialPorter.ExportCarStyle>().ToDictionary(s => s.Channel, s => s.Option);
         FacePicks = styles.OfType<MaterialPorter.ExportFigureFaceStyle>().Where(s => s.Pose >= 0).ToDictionary(s => s.Feature, s => s.Pose);
+        MutablePicks = styles.OfType<MaterialPorter.ExportMutableStyle>().ToList();
         foreach (var style in styles.OfType<ExportStructStyle>()) Context.AddEffectStyle(style.StyleData);
     }
 

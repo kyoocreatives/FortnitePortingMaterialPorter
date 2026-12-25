@@ -10,8 +10,8 @@ namespace FortnitePorting.Exporting.MaterialPorter;
 /// <summary>
 /// A cooked Mutable program (a CustomizableObject's Model.Program), run far enough to say what each surface's material gets: the
 /// instance tree walked under a set of parameter values, each surface's material op resolved, its colour and scalar parameters
-/// evaluated; and which constant meshes a component is built of (MeshSurfaces; MutableMeshes decodes them). Images aren't built
-/// (textures stay the materials' own).
+/// evaluated; and which constant meshes a component is built of (MeshSurfaces; MutableMeshes decodes them). Images are kept as
+/// references (Surface.Images), built by MutableImages for the outfits that need them (Alias's and Caper's sprays).
 ///
 /// The format, as read off Rocket Racing's CO_VehicleCosmeticsRoot (CUE4Parse keeps the bytecode but not the op table): a reference
 /// is (data type &lt;&lt; 24) | byte offset; an op is its type byte, then its arguments. A switch is (variable, default, count,
@@ -29,7 +29,7 @@ namespace FortnitePorting.Exporting.MaterialPorter;
 ///            134/135 a mesh's own slot (name id, mesh)
 ///            137 parameters (base, count, (name id, flag, ref [+4 for images])*)
 /// </summary>
-public sealed class MutableProgram
+public sealed partial class MutableProgram
 {
     public sealed class Param
     {
@@ -49,6 +49,8 @@ public sealed class MutableProgram
         public string Asset { get; set; }
         public Dictionary<string, double[]> Vectors { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, double> Scalars { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Texture parameters the program builds: the op that makes each (MutableImages).</summary>
+        public Dictionary<string, uint> Images { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
     byte[] code;
@@ -63,6 +65,8 @@ public sealed class MutableProgram
 
     static readonly byte[] Identity = Enumerable.Range(0, 256).Select(i => (byte)i).ToArray();
 
+    const byte AddObject = 200; // UE 6.0's instance op (previous, skeletal mesh object), which 5.8 lacks
+
     // UE 6.0 code -> 5.8 code for the ranges read off 43.00 programs; codes in between that 5.8 lacks map to 255
     static readonly byte[] Ue6Ops = BuildUe6Ops();
     static byte[] BuildUe6Ops()
@@ -73,7 +77,10 @@ public sealed class MutableProgram
         Shift(8, 29, 1);     // int, scalar, colour
         Shift(30, 105, 2);   // string .. image, mesh, LOD, skeletal mesh cond/switch/new
         Shift(107, 107, 1);  // skeletal mesh merge
+        Shift(33, 33, 1);    // projector parameter
+        Shift(34, 34, 3);    // image constant
         Shift(115, 122, 4);  // skeletal mesh object convert, instance
+        map[127] = AddObject;
         Shift(123, 148, 5);  // layout, material
         return map;
     }
@@ -87,9 +94,13 @@ public sealed class MutableProgram
         Shift(0, 6, 0);       // bool
         Shift(8, 16, 1);      // int, scalar
         Shift(19, 29, 3);     // colour
-        Shift(70, 105, 3);    // mesh, LOD, skeletal mesh cond/switch/new
+        Shift(33, 33, 3);     // projector parameter
+        Shift(34, 34, 5);     // image constant
+        Shift(37, 63, 4);     // image cond/switch .. displace
+        Shift(65, 105, 3);    // image invert .. convert, mesh, LOD, skeletal mesh cond/switch/new
         Shift(107, 107, 2);   // skeletal mesh merge
         Shift(115, 122, 10);  // skeletal mesh object convert, instance
+        map[133] = AddObject;
         Shift(123, 148, 12);  // layout, material
         return map;
     }
@@ -188,9 +199,9 @@ public sealed class MutableProgram
 
     /// <summary>
     /// A surface of a component's mesh: the constant mesh it's built from, its name (the slot it fills) and its material (null if the
-    /// program's op isn't one this reads).
+    /// program's op isn't one this reads), and the skeleton its metadata names, if any.
     /// </summary>
-    public sealed record MeshSurface(string Component, int Constant, string Name, Surface Material);
+    public sealed record MeshSurface(string Component, int Constant, string Name, Surface Material, string Skeleton = null);
 
     /// <summary>
     /// The surfaces each component the instance gets under these values is built of, at a LOD (0 the most detailed). A component's
@@ -228,7 +239,7 @@ public sealed class MutableProgram
                     try { if (k >= 0 && k < materials.Length) material = run.Material(materials[k], name); }
                     catch (NotSupportedException e) { problems?.Add($"{component} {name}: {e.Message}"); }
                     if (material == null) problems?.Add($"{component} {name ?? "surface " + s.Id}: no material" + (k < 0 ? " (its id isn't the surfaces op's)" : ""));
-                    result.Add(new MeshSurface(component, s.Constant, name ?? "Surface_" + result.Count, material));
+                    result.Add(new MeshSurface(component, s.Constant, name ?? "Surface_" + result.Count, material, s.Skeleton));
                 }
             }
         }
@@ -237,7 +248,7 @@ public sealed class MutableProgram
 
     uint[] List(uint index) => index < lists.Length ? lists[index] : Array.Empty<uint>();
 
-    sealed class Run
+    sealed partial class Run
     {
         readonly MutableProgram p;
         readonly IReadOnlyDictionary<string, object> values;
@@ -261,8 +272,15 @@ public sealed class MutableProgram
         {
             var x = Num(p.U(o + 1));
             var n = p.U(o + 9);
-            for (var k = 0; k < n; k++)
-                if (p.I(o + 13 + 8 * k) == x) return ev(p.U(o + 17 + 8 * k));
+            if (n >> 31 != 0) // cases are ranges: first, count, ref
+            {
+                var q = o + 13;
+                for (var k = n & 0x7fffffff; k > 0; k--, q += 12)
+                    if (x >= p.I(q) && x < p.I(q) + p.I(q + 4)) return ev(p.U(q + 8));
+            }
+            else
+                for (var k = 0; k < n; k++)
+                    if (p.I(o + 13 + 8 * k) == x) return ev(p.U(o + 17 + 8 * k));
             var dflt = p.U(o + 5);
             return dflt != 0 ? ev(dflt) : default;
         }
@@ -282,17 +300,17 @@ public sealed class MutableProgram
             }
         }
 
-        /// <summary>A surface's constant mesh and surface id, or null (a conditional's other branch, an op this doesn't know).</summary>
-        public (int Constant, uint Id)? SurfaceMesh(uint r, uint id, int depth)
+        /// <summary>A surface's constant mesh, surface id and skeleton, or null (a conditional's other branch, an op this doesn't know).</summary>
+        public (int Constant, uint Id, string Skeleton)? SurfaceMesh(uint r, uint id, int depth)
         {
             if (r == 0 || depth > 64) return null;
             var o = Off(r);
             return p.Op(o) switch
             {
-                70 => ((int)p.U(o + 1), id),
+                70 => ((int)p.U(o + 1), id, null),
                 73 => SurfaceMesh(Num(p.U(o + 1)) != 0 ? p.U(o + 5) : p.U(o + 9), id, depth + 1),
                 74 => Switch(o, x => SurfaceMesh(x, id, depth + 1)),
-                94 => SurfaceMesh(p.U(o + 5), id, depth + 1),
+                94 => SurfaceMesh(p.U(o + 5), id, depth + 1) is { } m ? m with { Skeleton = p.passthrough.GetValueOrDefault(p.U(o + 9)) ?? m.Skeleton } : null,
                 95 => SurfaceMesh(p.U(o + 1), p.U(o + 5), depth + 1),
                 _ => null,
             };
@@ -371,8 +389,9 @@ public sealed class MutableProgram
                         var vr = p.U(q + 5);
                         q += 9;
                         var dt = vr >> 24;
-                        if (dt == 0x14) { q += 4; continue; } // an image (its layout index follows): the material's own
+                        if (dt == 0x14) q += 4; // an image's layout index follows
                         if (name == null) continue;
+                        if (dt == 0x14) { s.Images[name] = vr; continue; }
                         try
                         {
                             if (dt == 0x10 && Colour(vr) is { } c && !c.Any(double.IsNaN)) s.Vectors[name] = c;
@@ -404,6 +423,7 @@ public sealed class MutableProgram
                     return;
                 }
                 case 119: Components.Add((o, component)); return; // a component's mesh
+                case AddObject: Instance(p.U(o + 1), list, depth + 1); return;
                 case 121:
                 case 122:
                 {

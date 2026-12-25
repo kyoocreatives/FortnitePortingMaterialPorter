@@ -337,6 +337,8 @@ public class ExportService(
             CarStyleData car => new Exporting.MaterialPorter.ExportCarStyle { Channel = car.Channel, Option = car.Option },
             // MP: a LEGO figure's expression pick
             FigureFaceStyleData face => new Exporting.MaterialPorter.ExportFigureFaceStyle { Feature = face.Feature, Pose = face.Pose },
+            // MP: a Mutable outfit's colour, headgear or spray pick
+            MutableStyleData mutable => new Exporting.MaterialPorter.ExportMutableStyle { Channel = mutable.Channel, Option = mutable.Option, Spray = mutable.Spray },
             // MP: the wrap and the weapon mods picked on the asset's page
             WrapStyleData wrap => new Exporting.MaterialPorter.ExportWrapStyle { Path = wrap.Path },
             WeaponModStyleData mod => new Exporting.MaterialPorter.ExportWeaponModStyle { Slot = mod.Slot, Path = mod.Path },

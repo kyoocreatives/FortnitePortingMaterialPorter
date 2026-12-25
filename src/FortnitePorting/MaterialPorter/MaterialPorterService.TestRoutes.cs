@@ -30,7 +30,7 @@ public partial class MaterialPorterService
 {
     // An item's styles by name (styles=Violet Board Jules;...): each name's option from the item's ItemVariants
     // (the one named so, else the first whose name contains it), as the asset page passes it.
-    private static IEnumerable<Exporting.Styles.ExportStyleBase> PickedStyles(UObject asset, string? names)
+    private IEnumerable<Exporting.Styles.ExportStyleBase> PickedStyles(UObject asset, string? names)
     {
         if (string.IsNullOrWhiteSpace(names)) yield break;
         // each option carries its channel name: "jacket:On" picks one where several channels have an On
@@ -42,10 +42,24 @@ public partial class MaterialPorterService
                 if (variant.TryGetValue(out FStructFallback[] list, key)) options.AddRange(list.Select(o => (channel, o)));
         }
         string Name(FStructFallback o) => o.GetOrDefault<FText?>("VariantName")?.Text ?? "";
+        var outfit = MutableOutfit.Read(asset);
         foreach (var pick in names.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var parts = pick.Split(':', 2);
             var (channel, wanted) = parts.Length == 2 ? (parts[0], parts[1]) : ("", pick);
+            // a Mutable outfit's: an option by name or number, a spray by asset name ("Upper Back:None" for none)
+            if (outfit?.Channels.FirstOrDefault(c => c.Name.Equals(channel, StringComparison.OrdinalIgnoreCase)) is { } mutable)
+            {
+                var index = int.TryParse(wanted, out var number) ? number : mutable.Options.ToList().FindIndex(o => string.Equals(o.Name, wanted, StringComparison.OrdinalIgnoreCase));
+                if (mutable.Slot is null && index < 0) throw new ArgumentException($"no style named {pick}");
+                yield return new ExportMutableStyle
+                {
+                    Channel = mutable.Name, Option = index,
+                    Spray = mutable.Slot is null ? null : wanted.Equals("None", StringComparison.OrdinalIgnoreCase) ? ""
+                        : MutableOutfit.SprayItem(Game.Provider, wanted)?.GetPathName() ?? throw new ArgumentException($"no spray named {wanted}"),
+                };
+                continue;
+            }
             var mine = options.Where(c => channel.Length == 0 || c.Channel.Equals(channel, StringComparison.OrdinalIgnoreCase)).Select(c => c.Option).ToList();
             var option = mine.FirstOrDefault(o => Name(o).Equals(wanted, StringComparison.OrdinalIgnoreCase))
                          ?? mine.FirstOrDefault(o => Name(o).Contains(wanted, StringComparison.OrdinalIgnoreCase))
@@ -113,6 +127,21 @@ public partial class MaterialPorterService
                 plan.Styles, plan.BodyMesh, plan.BodyOverrides, plan.WheelMesh,
                 wheels = plan.Wheels.Select(w => new { w.Label, at = new[] { w.Transform.M41, w.Transform.M42, w.Transform.M43 } }),
                 @params = plan.Params.ToDictionary(kv => kv.Key, kv => new { kv.Value.Vectors, kv.Value.Scalars }),
+            };
+        }
+        if (route == "fork-mutable")
+        {
+            // a Mutable object's program: its bytecode (base64) and tables, without its images and meshes
+            var customizable = await Game.Provider.LoadPackageAsync(query["path"] ?? throw new ArgumentException("path missing"));
+            var program = customizable.GetExports().OfType<global::CUE4Parse.UE4.Assets.Exports.CustomizableObject.UCustomizableObject>().First().Model!.Program;
+            return new
+            {
+                code = Convert.ToBase64String(program.ByteCode), noRanges = program.NoRanges, program.States, program.Parameters, program.ParameterLists,
+                program.ConstantStrings, program.ConstantUInt32Lists, program.ConstantInt32Lists, program.ConstantFloatLists, program.ConstantLayouts,
+                program.ConstantProjectors, program.ConstantMatrices, program.ConstantShapes, program.ConstantNames, program.ConstantMaterials,
+                program.ConstantImages, imageIndices = program.ConstantImageLODIndices.Select(i => new { i.Index, i.Streamable }),
+                program.ConstantMeshes, meshIndices = program.ConstantMeshContentIndices.Select(i => new { i.Index, i.Streamable }),
+                roms = program.Roms, permanentImages = program.ConstantImageLODsPermanent.Length, permanentMeshes = program.ConstantMeshesPermanent.Length,
             };
         }
         if (route == "fork-assets-page")
