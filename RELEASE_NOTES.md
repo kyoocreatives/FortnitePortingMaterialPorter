@@ -5,6 +5,10 @@ An unofficial fork of [FortnitePorting](https://github.com/h4lfheart/FortnitePor
 **Version numbers:** versions now read like `fpv-4.3.5/mpv-1.13.0`: the FortnitePorting version this fork is merged with, then the fork's own version. They replace `4.0.0-mp.N`.
 
 **This release**
+- Alias and Caper: their styles can be picked on the asset's page and export as in the game. That covers the skin, the headgear, the headgear, jumpsuit and accessory colours, and a spray for each slot (the outfit's own, none, or any spray in the game).
+- Anime characters can be lit by lamps: turn on Cel Shading in a point, spot or area lamp's settings, up to 16 lamps. Each has its own strength, colour, radius and reach into the shadow.
+
+**1.18.0**
 - Shell fur on any mesh: several fur zones per object, picked by texture, colour, material slot or bone, each with its own show/hide button. New inputs for softness, fluffiness, smoothness, subsurface, tip lightness and curl, and presets (Wool, Curl Wool and others). Density is per metre, so strands keep their size on every part.
 - Smart Select (Shift Alt L in Edit Mode): selects the part under the mouse by colour and folds; the wheel resizes it.
 - Building pieces can be built plank by plank with a Construction slider, show the game's blue preview, and use the game's edit grid.
