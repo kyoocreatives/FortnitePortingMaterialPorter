@@ -40,6 +40,17 @@
                                   SpinButtonPlacementMode="Inline"/>
                 </controls:SettingsItem.Footer>
             </controls:SettingsItem>
+            
+            <controls:SettingsItem Title="Measure Performance" Description="Writes a report with the time and memory used by each step whenever files load, an asset list loads or an export runs.">
+                <controls:SettingsItem.Footer>
+                    <StackPanel Orientation="Horizontal">
+                        <CheckBox IsChecked="{Binding MeasurePerformance}"/>
+                        <Button Margin="4 0 0 0" Command="{Binding OpenPerformanceFolder}">
+                            <avalonia:MaterialIcon Kind="Folder"/>
+                        </Button>
+                    </StackPanel>
+                </controls:SettingsItem.Footer>
+            </controls:SettingsItem>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -30,6 +30,7 @@ using FFMpegCore;
 using FortnitePorting.CUE4Parse.Extensions;
 using FortnitePorting.Exporting.Extensions;
 using FortnitePorting.Exporting.Models;
+using FortnitePorting.Shared.Diagnostics;
 using Serilog;
 using Image = System.Drawing.Image;
 
@@ -152,28 +153,28 @@ public partial class ExportContext
             case USkeletalMesh skeletalMesh:
             {
                 if (FileExportOptions.ExportMorphTargets)
-                    skeletalMesh.PopulateMorphTargetVerticesData();
+                    Measure("Morph targets", skeletalMesh, skeletalMesh.PopulateMorphTargetVerticesData);
 
-                using var dto = new SkeletalMeshDto(skeletalMesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat);
-                WriteExportFiles(path, CreateMeshFormat().BuildSkeletalMesh(skeletalMesh.Name, skeletalMesh.GetPathName(), FileExportOptions, dto));
+                using var dto = Measure("Conversion des meshes", skeletalMesh, () => new SkeletalMeshDto(skeletalMesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat));
+                WriteExportFiles(path, Measure("Encodage des meshes", skeletalMesh, () => CreateMeshFormat().BuildSkeletalMesh(skeletalMesh.Name, skeletalMesh.GetPathName(), FileExportOptions, dto)));
                 break;
             }
             case UStaticMesh staticMesh:
             {
-                using var dto = new StaticMeshDto(staticMesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat);
-                WriteExportFiles(path, CreateMeshFormat().BuildStaticMesh(staticMesh.Name, staticMesh.GetPathName(), FileExportOptions, dto));
+                using var dto = Measure("Conversion des meshes", staticMesh, () => new StaticMeshDto(staticMesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat));
+                WriteExportFiles(path, Measure("Encodage des meshes", staticMesh, () => CreateMeshFormat().BuildStaticMesh(staticMesh.Name, staticMesh.GetPathName(), FileExportOptions, dto)));
                 break;
             }
             case USplineMeshComponent splineMesh:
             {
-                using var dto = new StaticMeshDto(splineMesh, FileExportOptions.MeshQuality);
-                WriteExportFiles(path, CreateMeshFormat().BuildStaticMesh(splineMesh.Name, splineMesh.GetPathName(), FileExportOptions, dto));
+                using var dto = Measure("Conversion des meshes", splineMesh, () => new StaticMeshDto(splineMesh, FileExportOptions.MeshQuality));
+                WriteExportFiles(path, Measure("Encodage des meshes", splineMesh, () => CreateMeshFormat().BuildStaticMesh(splineMesh.Name, splineMesh.GetPathName(), FileExportOptions, dto)));
                 break;
             }
             case USkeleton skeleton:
             {
-                using var dto = new SkeletonDto(skeleton);
-                WriteExportFiles(path, CreateMeshFormat().BuildSkeleton(skeleton.Name, skeleton.GetPathName(), FileExportOptions, dto));
+                using var dto = Measure("Conversion des meshes", skeleton, () => new SkeletonDto(skeleton));
+                WriteExportFiles(path, Measure("Encodage des meshes", skeleton, () => CreateMeshFormat().BuildSkeleton(skeleton.Name, skeleton.GetPathName(), FileExportOptions, dto)));
                 break;
             }
             case UAnimStreamable animStreamable:
@@ -203,7 +204,7 @@ public partial class ExportContext
             }
             case UTexture2DArray textureArray:
             {
-                var textures = textureArray.DecodeTextureArray();
+                var textures = Measure("Décodage des textures", textureArray, () => textureArray.DecodeTextureArray());
                 if (textures == null) break;
                 
                 for (var layerIndex = 0; layerIndex < textures.Length; layerIndex++)
@@ -217,7 +218,7 @@ public partial class ExportContext
             }
             case UTexture texture:
             {
-                var textureBitmap = texture.Decode();
+                var textureBitmap = Measure("Décodage des textures", texture, () => texture.Decode());
                 if (texture is UTextureCube)
                 {
                     textureBitmap = textureBitmap?.ToPanorama();
@@ -254,8 +255,8 @@ public partial class ExportContext
             }
             case ALandscapeProxy landscapeProxy:
             {
-                using var dto = new LandscapeMeshDto(landscapeProxy, ELandscapeFlags.Mesh);
-                WriteExportFiles(path, CreateMeshFormat().BuildStaticMesh(landscapeProxy.Name, landscapeProxy.GetPathName(), FileExportOptions, dto));
+                using var dto = Measure("Conversion des meshes", landscapeProxy, () => new LandscapeMeshDto(landscapeProxy, ELandscapeFlags.Mesh));
+                WriteExportFiles(path, Measure("Encodage des meshes", landscapeProxy, () => CreateMeshFormat().BuildStaticMesh(landscapeProxy.Name, landscapeProxy.GetPathName(), FileExportOptions, dto)));
                 break;
             }
             case UFontFace fontFace:
@@ -269,6 +270,16 @@ public partial class ExportContext
             }
         }
     }
+
+    private static T Measure<T>(string step, UObject asset, Func<T> function)
+        => PerformanceProfiler.IsEnabled ? PerformanceProfiler.Measure(step, asset.GetPathName(), function) : function();
+
+    private static void Measure(string step, UObject asset, Action action)
+        => Measure(step, asset, () =>
+        {
+            action();
+            return true;
+        });
 
     private IMeshExportFormat CreateMeshFormat() => FileExportOptions.MeshFormat switch
     {
@@ -308,6 +319,8 @@ public partial class ExportContext
             var destDir = Path.GetDirectoryName(dest);
             if (!string.IsNullOrEmpty(destDir))
                 Directory.CreateDirectory(destDir);
+
+            using var step = PerformanceProfiler.Step("Écriture des fichiers", dest);
             File.WriteAllBytes(dest, file.Data);
         }
     }
@@ -453,7 +466,10 @@ public partial class ExportContext
             EImageFormat.TGA => ETextureFormat.Tga,
         };
         
-        fileStream.Write(bitmap?.Encode(format, false, out _));
+        var data = PerformanceProfiler.Measure($"Encodage {Meta.Settings.ImageFormat}", path, () => bitmap?.Encode(format, false, out _));
+
+        using var step = PerformanceProfiler.Step("Écriture des fichiers", path);
+        fileStream.Write(data);
     }
     
     public string GetExportPath(UObject obj, string ext, bool embeddedAsset = false, bool excludeGamePath = false)

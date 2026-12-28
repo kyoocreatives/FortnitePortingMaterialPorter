@@ -18,6 +18,7 @@ using FortnitePorting.Extensions;
 using FortnitePorting.Framework;
 using FortnitePorting.Models.Information;
 using FortnitePorting.Models.Leaderboard;
+using FortnitePorting.Shared.Diagnostics;
 using FortnitePorting.ViewModels;
 using FortnitePorting.Views;
 using FortnitePorting.Windows;
@@ -41,6 +42,7 @@ public class AppService : IService
     
     public DirectoryInfo DataFolder => new(Path.Combine(App.ApplicationDataFolder.FullName, ".data"));
     public DirectoryInfo AssetsFolder => new(Path.Combine(App.ApplicationDataFolder.FullName, "Assets"));
+    public DirectoryInfo PerformanceFolder => new(Path.Combine(App.ApplicationDataFolder.FullName, "Performance"));
     public DirectoryInfo PluginsFolder => new(Path.Combine(App.ApplicationDataFolder.FullName, "Plugins"));
     
     private const string SCHEME_NAME = "fortniteporting";
@@ -55,6 +57,10 @@ public class AppService : IService
     public void Initialize()
     {
         AppSettings.Load();
+
+        PerformanceProfiler.IsEnabled = AppSettings.Developer.MeasurePerformance;
+        PerformanceProfiler.OutputDirectory = PerformanceFolder.FullName;
+        PerformanceProfiler.ApplicationVersion = Globals.VersionString;
         
         Info.CreateLogger();
         Dependencies.Ensure();

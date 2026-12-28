@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using FortnitePorting.Exporting.Models;
 using FortnitePorting.Models;
+using FortnitePorting.Shared.Diagnostics;
 
 namespace FortnitePorting.Exporting.Types;
 
@@ -23,6 +24,8 @@ public class BaseExport
     
     public async Task WaitForExports()
     {
+        using var phase = PerformanceProfiler.Phase("Attente des conversions et écritures restantes");
+
         foreach (var task in Context.ExportTasks)
         {
             await task.WaitAsync(TimeSpan.FromSeconds(60));

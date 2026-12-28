@@ -11,6 +11,7 @@ using FortnitePorting.Exporting.Models.Files.Meta;
 using FortnitePorting.Exporting.Styles;
 using FortnitePorting.Exporting.Types;
 using FortnitePorting.Models;
+using FortnitePorting.Shared.Diagnostics;
 
 namespace FortnitePorting.Exporting;
 
@@ -55,6 +56,8 @@ public class ExportSession
         ExportStyleBase[] styles,
         IExportFileMeta? fileMeta = null)
     {
+        using var phase = PerformanceProfiler.Phase("Lecture et préparation des assets");
+
         var primitiveType = exportType.PrimitiveType;
         return primitiveType switch
         {

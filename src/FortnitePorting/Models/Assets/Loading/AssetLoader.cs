@@ -23,6 +23,7 @@ using FortnitePorting.Models.Assets.Asset;
 using FortnitePorting.Models.Assets.Base;
 using FortnitePorting.Models.Assets.Custom;
 using FortnitePorting.Models.Assets.Filters;
+using FortnitePorting.Shared.Diagnostics;
 using Material.Icons;
 using ReactiveUI;
 using Serilog;
@@ -243,6 +244,9 @@ public partial class AssetLoader : ObservableObject
         if (BeganLoading) return;
         BeganLoading = true;
 
+        using var profile = PerformanceProfiler.BeginSession($"Liste {Type}");
+        using var phase = PerformanceProfiler.Phase($"Loading {Type} List");
+
         var token = _loadCts.Token;
 
         AssetDatas = UEParse.AssetRegistry
@@ -326,8 +330,12 @@ public partial class AssetLoader : ObservableObject
 
     private async Task LoadAsset(FPartialAssetData data)
     {
-        var asset = await UEParse.Provider.SafeLoadPackageObjectAsync(data.ObjectPath);
+        UObject? asset;
+        using (PerformanceProfiler.Step("Lecture des assets de la liste", data.ObjectPath))
+            asset = await UEParse.Provider.SafeLoadPackageObjectAsync(data.ObjectPath);
         if (asset is null) return;
+
+        using var step = PerformanceProfiler.Step("Création des éléments de la liste", data.ObjectPath);
 
         await LoadAsset(asset);
     }
