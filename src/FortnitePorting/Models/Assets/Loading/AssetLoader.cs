@@ -53,10 +53,16 @@ public partial class AssetLoader : ObservableObject
     public readonly ConcurrentBag<BaseAssetItem> AssetBag = [];
     public readonly ReadOnlyObservableCollection<BaseAssetItem> Filtered;
     public SourceCache<BaseAssetItem, Guid> Source = new(asset => asset.Id);
-    public readonly ConcurrentBag<string> FilteredAssetBag = [];
+    public readonly ConcurrentDictionary<string, byte> FilteredAssetNames = [];
     public readonly ConcurrentDictionary<string, ConcurrentBag<string>> StyleDictionary = [];
 
+    private const int MAX_PARALLEL_LOADS = 8;
+
+    // leave a core for the ui, and cap it so high core counts don't saturate the disk and memory
+    private static int ParallelLoads => Math.Clamp(Environment.ProcessorCount - 1, 1, MAX_PARALLEL_LOADS);
+
     private List<FPartialAssetData> AssetDatas;
+    private int _progress;
 
     private bool BeganLoading;
     private CancellationTokenSource _loadCts = new();
@@ -69,6 +75,7 @@ public partial class AssetLoader : ObservableObject
 
         BeganLoading = false;
         FinishedLoading = false;
+        _progress = 0;
         LoadedAssets = 0;
         TotalAssets = int.MaxValue;
         
@@ -79,7 +86,7 @@ public partial class AssetLoader : ObservableObject
         }
         
         Source.Clear();
-        FilteredAssetBag.Clear();
+        FilteredAssetNames.Clear();
         StyleDictionary.Clear();
         SelectedAssetInfos.Clear();
     }
@@ -263,24 +270,10 @@ public partial class AssetLoader : ObservableObject
         }
 
         var manuallyDefinedAssets = ManuallyDefinedAssetsFactory?.Invoke() ?? [];
-        TotalAssets = AssetDatas.Count + manuallyDefinedAssets.Length + CustomAssets.Length;
+        // registry assets are counted twice, once when their package is read and once when their item is ready
+        TotalAssets = AssetDatas.Count * 2 + manuallyDefinedAssets.Length + CustomAssets.Length;
 
-        await Parallel.ForEachAsync(AssetDatas, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(2, Environment.ProcessorCount / 2) },
-            async (asset, ct) =>
-            {
-                if (token.IsCancellationRequested) return;
-                await WaitIfPausedAsync();
-                try
-                {
-                    await LoadAsset(asset);
-                }
-                catch (Exception e)
-                {
-                    Log.Error("{0}", e);
-                }
-
-                LoadedAssets++;
-            });
+        await LoadRegistryAssets(AssetDatas, token);
 
         foreach (var manualAsset in manuallyDefinedAssets)
         {
@@ -295,7 +288,7 @@ public partial class AssetLoader : ObservableObject
                 Log.Error("{0}", e);
             }
 
-            LoadedAssets++;
+            ReportProgress();
         }
 
         foreach (var customAsset in CustomAssets)
@@ -311,7 +304,7 @@ public partial class AssetLoader : ObservableObject
                 Log.Error("{0}", e);
             }
 
-            LoadedAssets++;
+            ReportProgress();
         }
 
         if (token.IsCancellationRequested) return;
@@ -324,23 +317,83 @@ public partial class AssetLoader : ObservableObject
         AssetDatas.Clear();
     }
 
-    private async Task LoadAsset(FPartialAssetData data)
+    private async Task LoadRegistryAssets(List<FPartialAssetData> assetDatas, CancellationToken token)
     {
-        var asset = await UEParse.Provider.SafeLoadPackageObjectAsync(data.ObjectPath);
-        if (asset is null) return;
+        var loadedAssets = new LoadedAsset?[assetDatas.Count];
+        await ForEachParallel(assetDatas.Count, token, async index =>
+        {
+            var asset = await UEParse.Provider.SafeLoadPackageObjectAsync(assetDatas[index].ObjectPath);
+            if (asset is null) return;
 
-        await LoadAsset(asset);
+            var displayName = DisplayNameHandler(asset);
+            if (string.IsNullOrWhiteSpace(displayName)) displayName = asset.Name;
+
+            loadedAssets[index] = new LoadedAsset(asset, displayName);
+        });
+
+        // the style and hide handlers keep the first asset of each name, so they run in registry order
+        // to always keep the same one no matter which package finished loading first
+        var visibleAssets = new List<LoadedAsset>(loadedAssets.Length);
+        foreach (var loadedAsset in loadedAssets)
+        {
+            if (token.IsCancellationRequested) return;
+
+            if (loadedAsset is not null && TryResolveVisibility(loadedAsset))
+                visibleAssets.Add(loadedAsset);
+            else
+                ReportProgress();
+        }
+
+        await ForEachParallel(visibleAssets.Count, token, index =>
+        {
+            AddAssetItem(visibleAssets[index]);
+            return Task.CompletedTask;
+        });
     }
-    
-    private async Task LoadAsset(UObject asset)
+
+    private async Task ForEachParallel(int count, CancellationToken token, Func<int, Task> action)
     {
-        var displayName = DisplayNameHandler(asset);
-        if (string.IsNullOrWhiteSpace(displayName)) displayName = asset.Name;
-        
-        AddStyleHandler(this, asset, displayName);
-        
-        var isHidden = HideNames.Any(name => asset.Name.Contains(name, StringComparison.OrdinalIgnoreCase)) || HidePredicate(this, asset, displayName);
-        if (isHidden && !LoadHiddenAssets) return;
+        await Parallel.ForEachAsync(Enumerable.Range(0, count), new ParallelOptions { MaxDegreeOfParallelism = ParallelLoads },
+            async (index, _) =>
+            {
+                if (token.IsCancellationRequested) return;
+                await WaitIfPausedAsync();
+                try
+                {
+                    await action(index);
+                }
+                catch (Exception e)
+                {
+                    Log.Error("{0}", e);
+                }
+
+                if (token.IsCancellationRequested) return;
+                ReportProgress();
+            });
+    }
+
+    private void ReportProgress() => LoadedAssets = Interlocked.Increment(ref _progress);
+
+    private bool TryResolveVisibility(LoadedAsset loadedAsset)
+    {
+        var (asset, displayName) = loadedAsset;
+        try
+        {
+            AddStyleHandler(this, asset, displayName);
+
+            loadedAsset.IsHidden = HideNames.Any(name => asset.Name.Contains(name, StringComparison.OrdinalIgnoreCase)) || HidePredicate(this, asset, displayName);
+            return !loadedAsset.IsHidden || LoadHiddenAssets;
+        }
+        catch (Exception e)
+        {
+            Log.Error("{0}", e);
+            return false;
+        }
+    }
+
+    private void AddAssetItem(LoadedAsset loadedAsset)
+    {
+        var (asset, displayName) = loadedAsset;
 
         var lowResIconPath = LowResIconHandler(asset)?.GetPathName();
         var highResIconPath = HighResIconHandler(asset)?.GetPathName();
@@ -356,12 +409,17 @@ public partial class AssetLoader : ObservableObject
             DisplayName = displayName,
             Description = DescriptionHandler(asset) ?? "No Description.",
             ExportType = Type,
-            IsHidden = isHidden,
+            IsHidden = loadedAsset.IsHidden,
             HideRarity = HideRarity,
             GameplayTags = GameplayTagHandler(asset)
         };
 
         AssetBag.Add(new AssetItem(args));
+    }
+
+    private sealed record LoadedAsset(UObject Asset, string DisplayName)
+    {
+        public bool IsHidden { get; set; }
     }
     
     private async Task LoadAsset(ManuallyDefinedAsset manualAsset)
