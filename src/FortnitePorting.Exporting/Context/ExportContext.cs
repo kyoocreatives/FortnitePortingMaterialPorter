@@ -31,6 +31,7 @@ using FortnitePorting.CUE4Parse.Extensions;
 using FortnitePorting.Exporting.Extensions;
 using FortnitePorting.Exporting.Models;
 using Serilog;
+using SkiaSharp;
 using Image = System.Drawing.Image;
 
 namespace FortnitePorting.Exporting.Context;
@@ -443,17 +444,34 @@ public partial class ExportContext
         }
     }
 
+    // Lossless like Skia's default (all filters, zlib level 6), but several times faster for slightly larger files.
+    private static readonly SKPngEncoderOptions PngEncoderOptions = new(SKPngEncoderFilterFlags.Up, zLibLevel: 1);
+
     private void ExportBitmap(CTexture? bitmap, string path)
     {
-        using var fileStream = File.OpenWrite(path); 
-                
-        var format = Meta.Settings.ImageFormat switch
+        if (bitmap is null) return;
+
+        // Opened before encoding so that a concurrent export of the same texture fails on the lock instead of encoding it twice.
+        using var fileStream = File.OpenWrite(path);
+
+        switch (Meta.Settings.ImageFormat)
         {
-            EImageFormat.PNG => ETextureFormat.Png,
-            EImageFormat.TGA => ETextureFormat.Tga,
-        };
-        
-        fileStream.Write(bitmap?.Encode(format, false, out _));
+            case EImageFormat.PNG:
+            {
+                using var skBitmap = bitmap.ToSkBitmap();
+                using var pixmap = skBitmap.PeekPixels();
+                using var data = pixmap.Encode(PngEncoderOptions)
+                                 ?? throw new InvalidOperationException($"Failed to encode '{path}' as PNG");
+                data.SaveTo(fileStream);
+                break;
+            }
+            case EImageFormat.TGA:
+                fileStream.Write(bitmap.Encode(ETextureFormat.Tga, false, out _));
+                break;
+        }
+
+        // OpenWrite does not truncate, so drop what remains of a larger file that was already there.
+        fileStream.SetLength(fileStream.Position);
     }
     
     public string GetExportPath(UObject obj, string ext, bool embeddedAsset = false, bool excludeGamePath = false)
