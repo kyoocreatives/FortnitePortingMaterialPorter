@@ -50,6 +50,29 @@ public static class ImageExtensions
 
         }
         
+        /// <summary>
+        /// Converts to a writeable bitmap whose largest side is at most <paramref name="maxSize"/>, keeping the aspect ratio.
+        /// </summary>
+        public WriteableBitmap ToWriteableBitmapWithMaxSize(int maxSize)
+        {
+            var largestSide = Math.Max(bitmap.Width, bitmap.Height);
+            if (largestSide <= maxSize) return bitmap.ToWriteableBitmap();
+
+            var scale = (float) maxSize / largestSide;
+            var width = Math.Max(1, (int) MathF.Round(bitmap.Width * scale));
+            var height = Math.Max(1, (int) MathF.Round(bitmap.Height * scale));
+
+            // premultiplied so that hidden colors of transparent pixels don't bleed into the edges
+            using var resized = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
+            using (var canvas = new SKCanvas(resized))
+            using (var paint = new SKPaint { FilterQuality = SKFilterQuality.Medium, BlendMode = SKBlendMode.Src })
+            {
+                canvas.DrawBitmap(bitmap, new SKRect(0, 0, width, height), paint);
+            }
+
+            return resized.ToWriteableBitmap();
+        }
+        
         public SKBitmap ToOpacityMask()
         {
             var width = bitmap.Width;

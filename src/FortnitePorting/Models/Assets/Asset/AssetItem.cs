@@ -39,6 +39,8 @@ public class AssetItem : Base.BaseAssetItem
 
     public const int INVALID_SEASON = int.MaxValue;
 
+    private const int MAX_ICON_SIZE = 128;
+
     private static SKColor InnerBackgroundColor = SKColor.Parse("#2bb5f3");
     private static SKColor OuterBackgroundColor = SKColor.Parse("#174a89");
 
@@ -104,8 +106,9 @@ public class AssetItem : Base.BaseAssetItem
         try
         {
             var texture = await UEParse.Provider!.SafeLoadPackageObjectAsync<UTexture2D>(iconPath);
-            using var iconBitmap = texture?.Decode()?.ToSkBitmap();
-            return iconBitmap?.ToWriteableBitmap();
+            // not every icon has mips, so the decoded one can still be bigger than requested
+            using var iconBitmap = texture?.Decode(maxMipSize: MAX_ICON_SIZE)?.ToSkBitmap();
+            return iconBitmap?.ToWriteableBitmapWithMaxSize(MAX_ICON_SIZE);
         }
         catch
         {

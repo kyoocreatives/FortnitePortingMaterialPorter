@@ -197,9 +197,7 @@ public partial class AssetLoaderService : ObservableObject, IService, IResettabl
                     HideRarity = true,
                     HidePredicate = (loader, asset, name) =>
                     {
-                        if (loader.FilteredAssetBag.Contains(name)) return true;
-                        loader.FilteredAssetBag.Add(name);
-                        return false;
+                        return !loader.FilteredAssetNames.TryAdd(name, 0);
                     },
                     AddStyleHandler = (loader, asset, name) =>
                     {
@@ -237,9 +235,7 @@ public partial class AssetLoaderService : ObservableObject, IService, IResettabl
                     HideNames = ["_Harvest", "Weapon_Pickaxe_", "Weapons_Pickaxe_", "Dev_WID", "Juno"],
                     HidePredicate = (loader, asset, name) =>
                     {
-                        if (loader.FilteredAssetBag.Contains(name)) return true;
-                        loader.FilteredAssetBag.Add(name);
-                        return false;
+                        return !loader.FilteredAssetNames.TryAdd(name, 0);
                     },
                     AddStyleHandler = (loader, asset, name) =>
                     {
@@ -320,9 +316,7 @@ public partial class AssetLoaderService : ObservableObject, IService, IResettabl
                     HideNames = ["TID_Creative", "TID_Floor_Minigame_Trigger_Plate"],
                     HidePredicate = (loader, asset, name) =>
                     {
-                        if (loader.FilteredAssetBag.Contains(name)) return true;
-                        loader.FilteredAssetBag.Add(name);
-                        return false;
+                        return !loader.FilteredAssetNames.TryAdd(name, 0);
                     }
                     
                 },
