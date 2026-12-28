@@ -46,6 +46,7 @@ using FortnitePorting.Models.API.Responses;
 using FortnitePorting.Models.CUE4Parse;
 using FortnitePorting.Models.Information;
 using FortnitePorting.Rendering.Preview;
+using FortnitePorting.Shared.Diagnostics;
 using FortnitePorting.Shared.Extensions;
 using FortnitePorting.Views;
 using FortnitePorting.Views.Settings;
@@ -151,6 +152,7 @@ public partial class CUE4ParseService : ObservableObject, IService, IResettable
             completedWeight += stage.Attr.Weight;
             Progress = (completedWeight / totalWeight) * 100.0f;
             
+            using var phase = PerformanceProfiler.Phase(stage.Attr.Name);
             if (stage.Method.Invoke(this, null) is not Task stageTask)
                 continue;
 
@@ -185,17 +187,29 @@ public partial class CUE4ParseService : ObservableObject, IService, IResettable
 
     public async Task LoadCoreSessionAsync()
     {
+        using var profile = PerformanceProfiler.BeginSession("Chargement");
+        profile?.AddNote("Installation", AppSettings.Installation.CurrentProfile.FortniteVersion.ToString());
+
         IsLoading = true;
         await Initialize();
         IsLoading = false;
 
-        if (!FinishedLoading) return;
+        if (!FinishedLoading)
+        {
+            profile?.AddNote("Attention", "chargement interrompu");
+            return;
+        }
+
+        profile?.AddNote("Contenu", $"{Provider?.MountedVfs.Count} archives, {Provider?.Files.Count} fichiers, {AssetRegistry.Count} entrées de registre");
 
         if (AppSettings.Application.UseDefaultExportLoadType)
             await AssetLoading.Load(AppSettings.Application.DefaultExportLoadType);
 
-        await Files.Initialize();
-        await FilesVM.Initialize();
+        using (PerformanceProfiler.Phase("Building File Tree"))
+            await Files.Initialize();
+
+        using (PerformanceProfiler.Phase("Opening File Browser"))
+            await FilesVM.Initialize();
 
         App.TryFlushPendingUrlScheme();
     }

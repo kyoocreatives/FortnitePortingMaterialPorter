@@ -30,6 +30,7 @@ using FortnitePorting.Models.Assets;
 using FortnitePorting.Models.Assets.Asset;
 using FortnitePorting.Models.Assets.Custom;
 using FortnitePorting.Providers;
+using FortnitePorting.Shared.Diagnostics;
 using FortnitePorting.ViewModels;
 using FortnitePorting.Views;
 using Serilog;
@@ -83,10 +84,15 @@ public class ExportService(
 
             if (serverType is EExportServerType.None)
             {
+                using var profile = BeginProfile(metaData);
                 foreach (var export in exportFunction(session))
                 {
                     await export.WaitForExports();
-                    if (metaData.CancellationToken.IsCancellationRequested) return;
+                    if (metaData.CancellationToken.IsCancellationRequested)
+                    {
+                        PerformanceProfiler.Note("Attention", "export annulé");
+                        return;
+                    }
                 }
             }
             else
@@ -97,8 +103,13 @@ public class ExportService(
                     return;
                 }
 
+                using var profile = BeginProfile(metaData);
                 var exportData = await session.RunAsync(() => exportFunction(session));
-                if (metaData.CancellationToken.IsCancellationRequested) return;
+                if (metaData.CancellationToken.IsCancellationRequested)
+                {
+                    PerformanceProfiler.Note("Attention", "export annulé");
+                    return;
+                }
 
                 await SendToPluginAsync(serverType, exportData, PluginSettingsFor(metaData.ExportLocation));
             }
@@ -265,7 +276,17 @@ public class ExportService(
             exportData.Exports
         };
 
+        using var phase = PerformanceProfiler.Phase("Envoi au plugin");
         await exportClient.SendExportAsync(serverType, wirePayload);
+    }
+
+    private static PerformanceSession? BeginProfile(ExportDataMeta metaData)
+    {
+        var profile = PerformanceProfiler.BeginSession("Export");
+        profile?.AddNote("Destination", metaData.ExportLocation.ToString());
+        profile?.AddNote("Formats", $"{metaData.Settings.MeshFormat}, {metaData.Settings.ImageFormat}");
+        profile?.AddNote("Nanite", metaData.Settings.ExportNanite ? "oui" : "non");
+        return profile;
     }
 
     private void ShowPluginMissing(EExportServerType serverType, EExportLocation exportLocation)

@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FortnitePorting.Framework;
+using FortnitePorting.Shared.Diagnostics;
 
 namespace FortnitePorting.ViewModels.Settings;
 
@@ -21,6 +22,16 @@ public partial class DeveloperSettingsViewModel : SettingsViewModelBase
      [ObservableProperty] private int _chunkCacheLifetime = 7;
      [ObservableProperty] private int _requestTimeoutSeconds = 60;
      
+     [ObservableProperty] private bool _measurePerformance;
+
+     partial void OnMeasurePerformanceChanged(bool value) => PerformanceProfiler.IsEnabled = value;
+
+     public void OpenPerformanceFolder()
+     {
+          App.PerformanceFolder.Create();
+          App.Launch(App.PerformanceFolder.FullName);
+     }
+
      public async Task BrowsePortlePath()
      {
           if (await App.BrowseFileDialog() is { } path) PortleExecutablePath = path;

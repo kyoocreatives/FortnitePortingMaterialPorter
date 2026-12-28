@@ -45,12 +45,12 @@ public partial class ExportContext
         try
         {
             if (FileExportOptions.ExportMorphTargets)
-                mesh.PopulateMorphTargetVerticesData();
+                Measure("Morph targets", mesh, mesh.PopulateMorphTargetVerticesData);
 
-            using var convertedMesh = new SkeletalMeshDto(mesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat);
+            using var convertedMesh = Measure("Conversion des meshes", mesh, () => new SkeletalMeshDto(mesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat));
             if (convertedMesh.LODs.Count <= 0) return null;
 
-            var files = CreateMeshFormat().BuildSkeletalMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh);
+            var files = Measure("Encodage des meshes", mesh, () => CreateMeshFormat().BuildSkeletalMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh));
             var exportPart = new T
             {
                 Name = mesh.Name,
@@ -78,10 +78,10 @@ public partial class ExportContext
 
         try
         {
-            using var convertedMesh = new StaticMeshDto(mesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat);
+            using var convertedMesh = Measure("Conversion des meshes", mesh, () => new StaticMeshDto(mesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat));
             if (convertedMesh.LODs.Count <= 0) return null;
 
-            var files = CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh);
+            var files = Measure("Encodage des meshes", mesh, () => CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh));
             var exportPart = new T
             {
                 Name = mesh.Name,
@@ -200,10 +200,10 @@ public partial class ExportContext
 
         try
         {
-            using var convertedMesh = new StaticMeshDto(mesh, FileExportOptions.MeshQuality);
+            using var convertedMesh = Measure("Conversion des meshes", mesh, () => new StaticMeshDto(mesh, FileExportOptions.MeshQuality));
             if (convertedMesh.LODs.Count <= 0) return null;
 
-            var files = CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh);
+            var files = Measure("Encodage des meshes", mesh, () => CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh));
             var exportPart = new T
             {
                 Name = mesh.Name,
