@@ -316,38 +316,56 @@ public partial class ExportContext
     {
         var path = GetExportPath(asset, MeshExtension(Meta.Settings.MeshFormat), embeddedAsset, excludeGamePath: Meta.CustomPath is not null);
         var hasNaniteFile = files.Any(file => file.NameSuffix == "_Nanite");
-        var nanitePath = hasNaniteFile ? ApplyNameSuffix(path, "_Nanite") : null;
-        var shouldExport = !File.Exists(path) || IsOutdatedUEFormat(path)
-            || (nanitePath is not null && (!File.Exists(nanitePath) || IsOutdatedUEFormat(nanitePath)));
-
-        if (shouldExport)
-        {
-            var exportTask = new Task(() =>
-            {
-                try
-                {
-                    Log.Information("Exporting {ExportType}: {Path}", asset.ExportType, path);
-                    WriteExportFiles(path, files);
-                }
-                catch (IOException e)
-                {
-                    if ((e.HResult & 0x0000FFFF) == 32) return;
-
-                    Log.Warning("Failed to Export {ExportType}: {Name}", asset.ExportType, asset.Name);
-                    Log.Warning(e.ToString());
-                }
-                catch (Exception e)
-                {
-                    Log.Warning("Failed to Export {ExportType}: {Name}", asset.ExportType, asset.Name);
-                    Log.Warning(e.ToString());
-                }
-            });
-
-            ExportTasks.Add(exportTask);
-            exportTask.Start();
-        }
+        if (!MeshFilesUpToDate(path, hasNaniteFile))
+            StartMeshWrite(asset, path, () => files);
 
         return PluginObjectPath(asset, embeddedAsset, hasNaniteFile);
+    }
+
+    private bool MeshFilesUpToDate(UObject asset, bool embeddedAsset, bool hasNaniteFile)
+    {
+        var path = GetExportPath(asset, MeshExtension(Meta.Settings.MeshFormat), embeddedAsset, excludeGamePath: Meta.CustomPath is not null);
+        return MeshFilesUpToDate(path, hasNaniteFile);
+    }
+
+    private static bool MeshFilesUpToDate(string path, bool hasNaniteFile)
+    {
+        if (!File.Exists(path) || IsOutdatedUEFormat(path)) return false;
+        if (!hasNaniteFile) return true;
+
+        var nanitePath = ApplyNameSuffix(path, "_Nanite");
+        return File.Exists(nanitePath) && !IsOutdatedUEFormat(nanitePath);
+    }
+
+    private void StartMeshWrite(UObject asset, string path, Func<IReadOnlyList<ExportFile>> getFiles, bool synchronous = false)
+    {
+        var exportTask = new Task(() =>
+        {
+            try
+            {
+                Log.Information("Exporting {ExportType}: {Path}", asset.ExportType, path);
+                WriteExportFiles(path, getFiles());
+            }
+            catch (IOException e)
+            {
+                if ((e.HResult & 0x0000FFFF) == 32) return;
+
+                Log.Warning("Failed to Export {ExportType}: {Name}", asset.ExportType, asset.Name);
+                Log.Warning(e.ToString());
+            }
+            catch (Exception e)
+            {
+                Log.Warning("Failed to Export {ExportType}: {Name}", asset.ExportType, asset.Name);
+                Log.Warning(e.ToString());
+            }
+        });
+
+        ExportTasks.Add(exportTask);
+
+        if (synchronous)
+            exportTask.RunSynchronously();
+        else
+            exportTask.Start();
     }
 
     private static string PluginObjectPath(UObject asset, bool embeddedAsset, bool isNanite)
