@@ -21,6 +21,7 @@ using FortnitePorting.Services;
 using FortnitePorting.Shared.Extensions;
 using Material.Icons;
 using ReactiveUI;
+using Serilog;
 
 namespace FortnitePorting.Models.Files;
 
@@ -74,9 +75,11 @@ public partial class FileBrowserContext : ObservableObject
 
     public bool HasFlatSearchFilter => !string.IsNullOrWhiteSpace(FlatSearchFilter);
     public bool ShowFlatPathPlain => !HasFlatSearchFilter;
-    public string FlatViewEmptyMessage => HasFlatSearchFilter || SelectedVfsCount > 0
+    public string FlatViewEmptyMessage => IsFlatViewLoading ? "Loading Files..." : HasFlatSearchFilter || SelectedVfsCount > 0
         ? "No Files Found"
         : "Search or select a container to find files";
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(FlatViewEmptyMessage))] private bool _isFlatViewLoading;
 
     [ObservableProperty] private bool _useRegex = false;
 
@@ -299,7 +302,7 @@ public partial class FileBrowserContext : ObservableObject
         treeItem.FolderChildCount = sourceNode.FolderChildCount;
         treeItem.FileChildCount = sourceNode.FileChildCount;
 
-        var folderNodes = sourceNode.Children.Values
+        var folderNodes = sourceNode.Children
             .Where(n => n.Type == ENodeType.Folder)
             .Where(IsVfsVisible)
             .OrderBy(n => n.Name, new CustomComparer<string>(ComparisonExtensions.CompareNatural));
@@ -340,7 +343,7 @@ public partial class FileBrowserContext : ObservableObject
             return;
         }
 
-        var children = sourceNode.Children.Values
+        var children = sourceNode.Children
             .Where(IsVfsVisible)
             .OrderByDescending(n => n.Type == ENodeType.Folder)
             .ThenBy(n => n.Name, new CustomComparer<string>(ComparisonExtensions.CompareNatural))
@@ -483,7 +486,7 @@ public partial class FileBrowserContext : ObservableObject
 
     public IEnumerable<TreeItem> GetAllFileDescendants(FileNode node, TreeItem parent)
     {
-        foreach (var child in node.Children.Values)
+        foreach (var child in node.Children)
         {
             if (!IsVfsVisible(child)) continue;
 
@@ -549,8 +552,27 @@ public partial class FileBrowserContext : ObservableObject
 
     partial void OnUseFlatViewChanged(bool value)
     {
-        if (!value && !_suppressFileViewVfsRefresh)
+        if (value)
+            _ = LoadFlatViewAsync();
+        else if (!_suppressFileViewVfsRefresh)
             ScheduleVfsSelectionChanged();
+    }
+
+    private async Task LoadFlatViewAsync()
+    {
+        IsFlatViewLoading = true;
+        try
+        {
+            await AppServices.Files.EnsureFlatViewLoadedAsync();
+        }
+        catch (Exception e)
+        {
+            Log.Error("{0}", e);
+        }
+        finally
+        {
+            IsFlatViewLoading = false;
+        }
     }
 
     private void ScheduleVfsSelectionChanged()
@@ -634,7 +656,7 @@ public partial class FileBrowserContext : ObservableObject
     private bool IsVfsVisible(FileNode node)
     {
         if (_activeVfsNames.Count == 0) return true;
-        return node.VfsNames.Overlaps(_activeVfsNames);
+        return node.IsInAnyVfs(_activeVfsNames);
     }
 
     private void ApplyFileViewVfsFilter()
@@ -676,7 +698,7 @@ public partial class FileBrowserContext : ObservableObject
         treeItem.FolderChildCount = sourceNode.FolderChildCount;
         treeItem.FileChildCount = sourceNode.FileChildCount;
 
-        var folderNodes = sourceNode.Children.Values
+        var folderNodes = sourceNode.Children
             .Where(n => n.Type == ENodeType.Folder)
             .Where(IsVfsVisible)
             .OrderBy(n => n.Name, new CustomComparer<string>(ComparisonExtensions.CompareNatural));
@@ -708,7 +730,7 @@ public partial class FileBrowserContext : ObservableObject
         var sourceNode = CurrentFolder == _parentTreeItem ? AppServices.Files.RootFileNode : CurrentFolder.SourceNode;
         if (sourceNode is null) return;
 
-        var items = sourceNode.Children.Values
+        var items = sourceNode.Children
             .Where(IsVfsVisible)
             .Select(n =>
             {
