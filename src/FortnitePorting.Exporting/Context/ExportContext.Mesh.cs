@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using CUE4Parse_Conversion.Dto;
 using CUE4Parse_Conversion.Options;
 using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports.Actor;
 using CUE4Parse.UE4.Assets.Exports.Animation;
 using CUE4Parse.UE4.Assets.Exports.Component;
 using CUE4Parse.UE4.Assets.Exports.Component.SkeletalMesh;
@@ -22,6 +24,9 @@ namespace FortnitePorting.Exporting.Context;
 
 public partial class ExportContext
 {
+    // meshes already handled by this export, a null value means that the mesh has nothing to export
+    private readonly Dictionary<string, ConvertedMesh?> MeshCache = [];
+
      public ExportMesh? Mesh(UObject obj)
     {
         return obj switch
@@ -44,22 +49,19 @@ public partial class ExportContext
 
         try
         {
-            if (FileExportOptions.ExportMorphTargets)
-                mesh.PopulateMorphTargetVerticesData();
-
-            using var convertedMesh = new SkeletalMeshDto(mesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat);
-            if (convertedMesh.LODs.Count <= 0) return null;
-
-            var files = CreateMeshFormat().BuildSkeletalMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh);
-            var exportPart = new T
+            return ConvertOnce(MeshKey(mesh), () =>
             {
-                Name = mesh.Name,
-                Path = ExportMeshFiles(mesh, files),
-                NumLods = LodCount(convertedMesh)
-            };
+                if (ExistingMesh(mesh) is { } existing) return existing;
 
-            AddMeshMaterials(exportPart, convertedMesh);
-            return exportPart;
+                if (FileExportOptions.ExportMorphTargets)
+                    mesh.PopulateMorphTargetVerticesData();
+
+                using var dto = new SkeletalMeshDto(mesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat);
+                if (dto.LODs.Count <= 0) return null;
+
+                var files = CreateMeshFormat().BuildSkeletalMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, dto);
+                return new ConvertedMesh(mesh.Name, ExportMeshFiles(mesh, files), LodCount(dto), MeshMaterials(dto));
+            })?.ToExportMesh<T>();
         }
         catch (Exception)
         {
@@ -78,19 +80,17 @@ public partial class ExportContext
 
         try
         {
-            using var convertedMesh = new StaticMeshDto(mesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat);
-            if (convertedMesh.LODs.Count <= 0) return null;
-
-            var files = CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh);
-            var exportPart = new T
+            return ConvertOnce(MeshKey(mesh), () =>
             {
-                Name = mesh.Name,
-                Path = ExportMeshFiles(mesh, files, embeddedAsset: mesh.Owner?.Name.SubstringAfterLast("/") != mesh.Name),
-                NumLods = LodCount(convertedMesh)
-            };
+                var embeddedAsset = mesh.Owner?.Name.SubstringAfterLast("/") != mesh.Name;
+                if (ExistingMesh(mesh, mesh, embeddedAsset, FileExportOptions.NaniteMeshFormat) is { } existing) return existing;
 
-            AddMeshMaterials(exportPart, convertedMesh);
-            return exportPart;
+                using var dto = new StaticMeshDto(mesh, FileExportOptions.MeshQuality, FileExportOptions.NaniteMeshFormat);
+                if (dto.LODs.Count <= 0) return null;
+
+                var files = CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, dto);
+                return new ConvertedMesh(mesh.Name, ExportMeshFiles(mesh, files, embeddedAsset), LodCount(dto), MeshMaterials(dto));
+            })?.ToExportMesh<T>();
         }
         catch (Exception)
         {
@@ -200,19 +200,21 @@ public partial class ExportContext
 
         try
         {
-            using var convertedMesh = new StaticMeshDto(mesh, FileExportOptions.MeshQuality);
-            if (convertedMesh.LODs.Count <= 0) return null;
+            var staticMesh = mesh.GetStaticMesh().Load<UStaticMesh>();
+            if (staticMesh is null) return null;
 
-            var files = CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, convertedMesh);
-            var exportPart = new T
+            // the same component can be instanced with different curves or meshes
+            var key = $"{MeshKey(mesh)}|{mesh.GetMeshId()}|{MeshKey(staticMesh)}";
+            return ConvertOnce(key, () =>
             {
-                Name = mesh.Name,
-                Path = ExportMeshFiles(mesh, files, embeddedAsset: true),
-                NumLods = LodCount(convertedMesh)
-            };
+                if (ExistingMesh(mesh, staticMesh, embeddedAsset: true, ENaniteMeshFormat.NoNanite) is { } existing) return existing;
 
-            AddMeshMaterials(exportPart, convertedMesh);
-            return exportPart;
+                using var dto = new StaticMeshDto(mesh, FileExportOptions.MeshQuality);
+                if (dto.LODs.Count <= 0) return null;
+
+                var files = CreateMeshFormat().BuildStaticMesh(mesh.Name, mesh.GetPathName(), FileExportOptions, dto);
+                return new ConvertedMesh(mesh.Name, ExportMeshFiles(mesh, files, embeddedAsset: true), LodCount(dto), MeshMaterials(dto));
+            })?.ToExportMesh<T>();
         }
         catch (Exception)
         {
@@ -246,23 +248,116 @@ public partial class ExportContext
         return null;
     }
 
-    private void AddMeshMaterials<TVertex>(ExportMesh exportPart, MeshDto<TVertex> dto) where TVertex : struct, IMeshVertex
+    private ExportMesh LandscapeMesh(ALandscapeProxy landscape)
+    {
+        return ConvertOnce(MeshKey(landscape), () =>
+        {
+            using var dto = new LandscapeMeshDto(landscape, ELandscapeFlags.Mesh);
+
+            // landscapes are always written, even when the file exists
+            var path = GetExportPath(landscape, MeshExtension(Meta.Settings.MeshFormat), embeddedAsset: true, excludeGamePath: Meta.CustomPath is not null);
+            StartMeshWrite(landscape, path, () => CreateMeshFormat().BuildStaticMesh(landscape.Name, landscape.GetPathName(), FileExportOptions, dto), synchronous: true);
+
+            return new ConvertedMesh(landscape.Name, PluginObjectPath(landscape, embeddedAsset: true, isNanite: false), LodCount(dto), MeshMaterials(dto));
+        })!.ToExportMesh<ExportMesh>();
+    }
+
+    private ConvertedMesh? ConvertOnce(string key, Func<ConvertedMesh?> convert)
+    {
+        if (MeshCache.TryGetValue(key, out var cached)) return cached;
+
+        // failures throw and are not cached
+        return MeshCache[key] = convert();
+    }
+
+    private static string MeshKey(UObject mesh) => $"{mesh.Owner?.Name}|{mesh.GetPathName()}";
+
+    private ConvertedMesh? ExistingMesh(USkeletalMesh mesh)
+    {
+        if (mesh.LODModels is not { } lods) return null;
+
+        // same condition as SkeletalMeshDto, which only reads nanite data for meshes with morph targets
+        var hasNanite = FileExportOptions.NaniteMeshFormat != ENaniteMeshFormat.NoNanite
+            && mesh.Owner?.Provider?.ReadNaniteData == true
+            && mesh.MorphTargets is { Length: > 0 }
+            && mesh.NaniteResources is { PageStreamingStates.Length: > 0 };
+
+        return ExistingMesh(mesh, embeddedAsset: false, hasNanite, lods.Length, i => lods[i].SkipLod,
+            i => lods[i].Sections.Select(section => (int) section.MaterialIndex),
+            mesh.SkeletalMaterials.Select(material => material.Material).ToArray());
+    }
+
+    private ConvertedMesh? ExistingMesh(UObject asset, UStaticMesh mesh, bool embeddedAsset, ENaniteMeshFormat naniteFormat)
+    {
+        if (mesh.RenderData is not { LODs: { } lods, Bounds: not null } renderData) return null;
+
+        var hasNanite = naniteFormat != ENaniteMeshFormat.NoNanite
+            && mesh.Owner?.Provider?.ReadNaniteData == true
+            && renderData.NaniteResources is { PageStreamingStates.Length: > 0 };
+
+        return ExistingMesh(asset, embeddedAsset, hasNanite, lods.Length, i => lods[i].SkipLod,
+            i => lods[i].Sections.Select(section => section.MaterialIndex),
+            mesh.StaticMaterials.Select(material => material.MaterialInterface).ToArray());
+    }
+
+    /// <summary>
+    /// Describes a mesh whose files are already on disk without converting it.
+    /// Returns null when the files are missing or outdated, or when only a conversion can tell what the mesh contains.
+    /// </summary>
+    private ConvertedMesh? ExistingMesh(UObject asset, bool embeddedAsset, bool hasNanite, int lodCount, Func<int, bool> skipLod,
+        Func<int, IEnumerable<int>> sectionMaterials, FPackageIndex?[] materials)
+    {
+        if (!MeshFilesUpToDate(asset, embeddedAsset, hasNanite)) return null;
+
+        var lods = Enumerable.Range(0, lodCount).Where(i => !skipLod(i)).ToArray();
+        if (lods.Length == 0) return null;
+
+        // same selection as EMeshQuality.GetRange in CUE4Parse
+        var mainLod = FileExportOptions.MeshQuality is EMeshQuality.Lowest ? lods[^1] : lods[0];
+        var numLods = FileExportOptions.MeshQuality is EMeshQuality.All ? lods.Length : 1;
+
+        // same clamping as MeshLodDto
+        var slots = sectionMaterials(mainLod)
+            .Select(index => materials.Length > 0 ? materials[Math.Clamp(index, 0, materials.Length - 1)] : null);
+
+        return new ConvertedMesh(asset.Name, PluginObjectPath(asset, embeddedAsset, hasNanite), numLods, SectionMaterials(slots));
+    }
+
+    private List<ExportMaterial> MeshMaterials<TVertex>(MeshDto<TVertex> dto) where TVertex : struct, IMeshVertex
     {
         var lod = dto.LODs.FirstOrDefault(l => !l.IsNanite) ?? dto.LODs[0];
-        foreach (var (index, section) in lod.Sections.Enumerate())
+        return SectionMaterials(lod.Sections.Select(section => dto.GetMaterial(section)?.Material));
+    }
+
+    private List<ExportMaterial> SectionMaterials(IEnumerable<FPackageIndex?> slots)
+    {
+        var materials = new List<ExportMaterial>();
+        foreach (var (index, packageIndex) in slots.Enumerate())
         {
-            var slot = dto.GetMaterial(section);
-            if (slot?.Material is not { } packageIndex) continue;
+            if (packageIndex is null) continue;
             if (!packageIndex.TryLoad(out var materialObject)) continue;
             if (materialObject is not UMaterialInterface material) continue;
 
-            exportPart.Materials.AddIfNotNull(Material(material, index));
+            materials.AddIfNotNull(Material(material, index));
         }
+
+        return materials;
     }
 
     private static int LodCount<TVertex>(MeshDto<TVertex> dto) where TVertex : struct, IMeshVertex
     {
         var regular = dto.LODs.Count(lod => !lod.IsNanite);
         return regular > 0 ? regular : dto.LODs.Count;
+    }
+
+    private sealed record ConvertedMesh(string Name, string Path, int NumLods, List<ExportMaterial> Materials)
+    {
+        // every actor gets its own instance, since transforms, overrides and children are set on it afterwards
+        public T ToExportMesh<T>() where T : ExportMesh, new()
+        {
+            var exportMesh = new T { Name = Name, Path = Path, NumLods = NumLods };
+            exportMesh.Materials.AddRange(Materials.Select(material => material with { }));
+            return exportMesh;
+        }
     }
 }

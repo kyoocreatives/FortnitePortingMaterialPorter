@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using CUE4Parse_Conversion.Dto;
-using CUE4Parse_Conversion.Options;
 using CUE4Parse.GameTypes.FN.Assets.Exports.DataAssets;
 using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Assets.Exports.Actor;
@@ -238,17 +236,9 @@ public partial class ExportContext
         if (Meta.WorldFlags.HasFlag(EWorldFlags.Landscape) && actor is ALandscapeProxy landscapeProxy && landscapeProxy.ExportType != "Landscape")
         {
             var transform = landscapeProxy.GetAbsoluteTransformFromRootComponent();
-            using var landscapeMesh = new LandscapeMeshDto(landscapeProxy, ELandscapeFlags.Mesh);
-            var exportMesh = new ExportMesh
-            {
-                Name = landscapeProxy.Name,
-                Path = Export(landscapeProxy, embeddedAsset: true, synchronousExport: true),
-                Location = transform.Translation,
-                Scale = transform.Scale3D,
-                NumLods = LodCount(landscapeMesh)
-            };
-
-            AddMeshMaterials(exportMesh, landscapeMesh);
+            var exportMesh = LandscapeMesh(landscapeProxy);
+            exportMesh.Location = transform.Translation;
+            exportMesh.Scale = transform.Scale3D;
             meshes.Add(exportMesh);
         }
 
